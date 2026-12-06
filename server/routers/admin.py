@@ -696,6 +696,56 @@ def admin_platform_usage(days: int = 30, refresh: bool = False,
                 "totals": {"events": 0, "accounts": 0, "platforms": 0}}
 
 
+@router.get("/api/admin/llm-usage")
+def admin_llm_usage(days: int = 30, request: Request = None) -> dict[str, Any]:
+    """大模型使用情况（2026-12-06）。只读，require_admin。
+
+    数据源 = 网关 `/opt/vdl-gateway/usage.jsonl`（与网页版同机），只含统计字段
+    （模型名 / token 数 / 时间 / 来源），**绝无 prompt 正文**。覆盖两条链路：
+      - 走网关的 DeepSeek 调用：网关内部 _record_usage 落；
+      - 直连第三方(智谱/火山等)：桌面端 llm_script 异步 POST /gw/v1/usage/report 落。
+    按模型聚合，给后台「使用统计 → 大模型使用」看板读。
+    """
+    require_admin(request)
+    import json as _json
+    import time as _time
+    import os as _os
+    from pathlib import Path
+
+    days = max(1, min(int(days or 30), 365))
+    cutoff = _time.time() - days * 86400
+    uf = Path(_os.environ.get("VDL_GATEWAY_USAGE_FILE") or "/opt/vdl-gateway/usage.jsonl")
+    models: dict[str, dict[str, Any]] = {}
+    rows = 0
+    try:
+        if uf.is_file():
+            for line in uf.read_text(encoding="utf-8").splitlines()[-20000:]:
+                try:
+                    r = _json.loads(line)
+                except Exception:
+                    continue
+                ts = float(r.get("ts") or 0)
+                if ts < cutoff:
+                    continue
+                rows += 1
+                m = str(r.get("model") or "(unknown)")
+                a = models.setdefault(m, {"model": m, "calls": 0, "ok": 0,
+                                          "prompt_tokens": 0, "completion_tokens": 0,
+                                          "last_ts": 0, "sources": {}})
+                a["calls"] += 1
+                a["ok"] += 1 if r.get("ok") else 0
+                a["prompt_tokens"] += int(r.get("prompt_tokens") or 0)
+                a["completion_tokens"] += int(r.get("completion_tokens") or 0)
+                a["last_ts"] = max(a["last_ts"], int(ts))
+                src = str(r.get("source") or "gateway")
+                a["sources"][src] = a["sources"].get(src, 0) + 1
+    except Exception:  # noqa: BLE001 — 后台查询失败不该 500
+        pass
+    out = sorted(models.values(), key=lambda x: -x["calls"])
+    return {"ok": True, "days": days, "rows": rows, "models": out,
+            "file": str(uf)}
+
+
 @router.get("/api/admin/audit")
 def admin_audit_log(request: Request = None, limit: int = 200) -> dict[str, Any]:
     """超级管理员：后台写操作审计。
