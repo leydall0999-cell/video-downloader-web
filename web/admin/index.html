@@ -98,6 +98,30 @@
     padding:12px 14px; border-radius:0; font-size:13px; }
   .tab:hover { color:var(--txt); }
   .tab.on { color:var(--txt); border-bottom-color:var(--accent); }
+  /* 2026-12-07 后台功能归纳：分组导航 + 首页快捷入口（避免 10 个 tab 一整行） */
+  .navgroup { position:relative; }
+  .navgroup > button { background:none; border:none; border-bottom:2px solid transparent;
+    color:var(--muted); padding:12px 14px; font-size:13px; cursor:pointer; }
+  .navgroup:hover > button, .navgroup.open > button, .navgroup.current > button { color:var(--txt); }
+  .navgroup.open > button, .navgroup.current > button { border-bottom-color:var(--accent); }
+  .navgroup-menu { display:none; position:absolute; top:100%; left:0; z-index:20;
+    background:var(--panel2); border:1px solid var(--line); border-radius:10px;
+    padding:6px; min-width:160px; box-shadow:0 10px 30px rgba(0,0,0,.35); }
+  .navgroup.open .navgroup-menu { display:block; }
+  .navgroup-menu button { display:block; width:100%; text-align:left; background:none;
+    color:var(--txt); border:none; padding:8px 10px; border-radius:6px; font-size:13px; }
+  .navgroup-menu button:hover { background:rgba(91,140,255,.15); }
+  .navgroup-menu button.on { color:var(--accent); }
+  .portal-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; }
+  .portal-card { background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .portal-card h3 { margin:0 0 10px; font-size:14px; color:var(--accent); display:flex; align-items:center; gap:7px; }
+  .portal-card h3 .ic { font-size:16px; }
+  .portal-link { display:flex; align-items:center; justify-content:space-between; gap:8px;
+    width:100%; background:none; border:1px solid transparent; color:var(--txt);
+    padding:9px 10px; border-radius:8px; cursor:pointer; text-align:left; font-size:13px; }
+  .portal-link:hover { background:rgba(91,140,255,.12); border-color:var(--line); }
+  .portal-link .desc { color:var(--muted); font-size:11px; }
+  .portal-link .arrow { color:var(--muted); }
   .view { display:none; }
   .view.on { display:block; }
   .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
@@ -127,16 +151,32 @@
 </header>
 
 <nav class="tabs" id="tabs" style="display:none">
-  <button class="tab" data-tab="users">用户管理</button>
-  <button class="tab" data-tab="members">会员管理</button>
-  <button class="tab" data-tab="stats">使用统计</button>
-  <button class="tab" data-tab="config">系统配置</button>
-  <button class="tab" data-tab="ai">AI 计费</button>
-  <button class="tab" data-tab="ops">运维监控</button>
-  <button class="tab" data-tab="recon">每日对账</button>
-  <button class="tab" data-tab="health">平台健康</button>
-  <button class="tab" data-tab="cookies">Cookie 池</button>
-  <button class="tab" data-tab="bgm">背景音乐</button>
+  <button class="tab" data-tab="home">概览</button>
+  <div class="navgroup" data-group="account">
+    <button type="button">用户与会员 ▾</button>
+    <div class="navgroup-menu">
+      <button class="tab" data-tab="users">用户管理</button>
+      <button class="tab" data-tab="members">会员管理</button>
+      <button class="tab" data-tab="config">系统配置</button>
+    </div>
+  </div>
+  <div class="navgroup" data-group="data">
+    <button type="button">运营数据 ▾</button>
+    <div class="navgroup-menu">
+      <button class="tab" data-tab="stats">使用统计</button>
+      <button class="tab" data-tab="ai">AI 计费</button>
+      <button class="tab" data-tab="recon">每日对账</button>
+    </div>
+  </div>
+  <div class="navgroup" data-group="ops">
+    <button type="button">系统运维 ▾</button>
+    <div class="navgroup-menu">
+      <button class="tab" data-tab="health">平台健康</button>
+      <button class="tab" data-tab="ops">运维监控</button>
+      <button class="tab" data-tab="cookies">Cookie 池</button>
+      <button class="tab" data-tab="bgm">背景音乐</button>
+    </div>
+  </div>
 </nav>
 
 <div class="wrap">
@@ -149,6 +189,33 @@
     </p>
     <div class="row">
       <a href="/admin/login"><button type="button">去登录</button></a>
+    </div>
+  </section>
+
+  <!-- 2026-12-07 首页概览：功能归纳 + 快捷入口（替代 10 个 tab 一整行） -->
+  <section class="panel view" id="homePanel" data-view="home" style="display:none">
+    <h2><span class="dot"></span>后台概览 · 快捷入口</h2>
+    <p class="note">按用途分成四组，点任意条目直达。顶部导航也按同样分组收拢。</p>
+    <div class="portal-grid">
+      <div class="portal-card">
+        <h3><span class="ic">👥</span>用户与会员</h3>
+        <button class="portal-link" data-go="users"><span>用户管理<br><span class="desc">账号列表 / 封号 / 提权</span></span><span class="arrow">→</span></button>
+        <button class="portal-link" data-go="members"><span>会员管理<br><span class="desc">会员权益 / 积分 / 发放</span></span><span class="arrow">→</span></button>
+        <button class="portal-link" data-go="config"><span>系统配置<br><span class="desc">套餐价格 / 免费额度 / 邮件</span></span><span class="arrow">→</span></button>
+      </div>
+      <div class="portal-card">
+        <h3><span class="ic">📊</span>运营数据</h3>
+        <button class="portal-link" data-go="stats"><span>使用统计<br><span class="desc">调用量 / 大模型使用 / 设备分布</span></span><span class="arrow">→</span></button>
+        <button class="portal-link" data-go="ai"><span>AI 计费<br><span class="desc">成本 / 定价 / 试玩名额</span></span><span class="arrow">→</span></button>
+        <button class="portal-link" data-go="recon"><span>每日对账<br><span class="desc">收入 / 发货差异核对</span></span><span class="arrow">→</span></button>
+      </div>
+      <div class="portal-card">
+        <h3><span class="ic">⚙️</span>系统运维</h3>
+        <button class="portal-link" data-go="health"><span>平台健康<br><span class="desc">巡检 / 自动修复 / 三端用量</span></span><span class="arrow">→</span></button>
+        <button class="portal-link" data-go="ops"><span>运维监控<br><span class="desc">实时状态 / 日志</span></span><span class="arrow">→</span></button>
+        <button class="portal-link" data-go="cookies"><span>Cookie 池<br><span class="desc">共享登录态</span></span><span class="arrow">→</span></button>
+        <button class="portal-link" data-go="bgm"><span>背景音乐<br><span class="desc">曲库 / 分类</span></span><span class="arrow">→</span></button>
+      </div>
     </div>
   </section>
 
@@ -194,7 +261,7 @@
   </section>
 
   <section class="panel view" id="healthPanel" data-view="health" style="display:none">
-    <h2><span class="dot"></span>平台健康 · 自动修复派单</h2>
+    <h2><span class="dot"></span>平台健康 · 自动修复派单 <span class="chip mute" id="healthCheckedAt" title="巡检脚本的最近一次执行时间">巡检时间 —</span></h2>
     <p class="note">
       每天 <b>4:30 与 16:30</b> 各巡检一次（11 个平台有真实样本，其余按遥测/需求判定）：
       判出 <b>broken</b>（样本还活着但全部解析失败）会先自动升级 yt-dlp
@@ -314,6 +381,10 @@
     </div>
     <div class="kpis" id="statsKpis"></div>
     <div id="statsBox"></div>
+    <p class="sub-h">大模型使用（按模型 · 网关 + 桌面直连上报）</p>
+    <div id="llmUsageBox"></div>
+    <p class="sub-h">写稿模型池（多家免费互备 · 被限流自动切 · 超管可查状态）</p>
+    <div id="scriptPoolBox"></div>
     <p class="sub-h">三端设备分布（网页 / Mac / Windows · 授权中心设备画像）</p>
     <div id="platformSplitBox"></div>
     <p class="sub-h">三端安装与活跃（授权中心的设备记录）</p>
@@ -655,6 +726,20 @@
     },
   // 解析成「本地零点」：直接 Date.parse('2026-11-01') 走 UTC，会把当天凌晨的需求
   // 误判成修复前（差 8 小时），必须显式补 T00:00:00 交给本地时区。
+    // 2026-12-01 用户决定「标记下架、不做支持」的两条（方案 A）：
+    // 需求榜不再显示「从未成功」红色告警，改为「已解决 + 原因」。
+    // since 取 12-02：必须晚于各 host 最后一条需求记录时间，否则会判成「已修·又复发」
+    //（知乎最后需求 2026-12-01 22:22，故不能用 12-01）。
+    {
+      hosts: ['zhihu.com'],
+      since: '2026-12-02',
+      note: '仅支持 /zvideo/<id> 格式（yt-dlp 内置）；/video/<id> 老格式无提取器且该样本已失效，暂不单独开发',
+    },
+    {
+      hosts: ['wangpaiyixue.com'],
+      since: '2026-12-02',
+      note: '付费课程站（王派医学，需登录购买），按合规红线不提供付费内容解析',
+    },
   ].map((r) => ({ ...r, sinceTs: new Date(r.since + 'T00:00:00').getTime() / 1000 }));
 
   function resolvedHit(host) {
@@ -889,6 +974,22 @@
         + '（' + auto + '）· 成功遥测 ' + (check.telemetry_days || '—') + ' 天窗口'
         + ' · 健康表 ' + (check._file || '');
     }
+    // 标题右侧的巡检时间徽章（与 healthMeta 同源；>30h 变红提示定时器可能停了）
+    (() => {
+      const el = $('healthCheckedAt');
+      if (!el) return;
+      const ga = (check && check.generated_at) || '';
+      el.textContent = ga ? ('巡检时间 ' + ga) : '巡检时间 —';
+      el.className = 'chip mute';
+      el.title = ga
+        ? ('巡检脚本最近一次执行：' + ga + '（正常每 12 小时一次）')
+        : '还没跑过巡检';
+      const ts = ga ? Date.parse(ga.replace(' ', 'T') + '+08:00') : NaN;
+      if (!isNaN(ts) && (Date.now() - ts) / 3600000 > 30) {
+        el.className = 'chip bad';
+        el.title = '最近一次巡检是 ' + ga + '，已超过 30 小时未更新，请检查 vdl-platform-health.timer';
+      }
+    })();
     renderTickets(d.repair_tickets);
     renderTools(check);
     renderHealthStale(check);
@@ -1059,7 +1160,17 @@
       return '<tr><td>' + esc(r.name) + alias + '</td>'
         + '<td class="real">' + esc(r.total) + '</td>'
         + '<td class="real">' + esc(r.ok) + '</td>'
-        + '<td class="real">≥' + esc(r.accounts) + '</td>'
+        // 2026-12-02 用户要求「能写具体到个」：单别名平台的账号数是精确值，
+        // 多别名平台因「同人两种写法不能相加」只能取 max ⇒ 只有这类保留 ≥。
+        + (() => {
+            const multi = (aliases.length > 1);
+            const title = multi
+              ? '该平台有多个上报写法（' + aliases.join(' / ') + '），同一账号可能两种写法都上报过，'
+                + '账号数不能相加，这里取下限'
+              : '窗口内用过该平台的不同账号数（精确值）';
+            return '<td class="real" title="' + esc(title) + '">'
+              + (multi ? '≥' : '') + esc(r.accounts) + '</td>';
+          })()
         + '<td class="real">' + esc(fmtTs(r.last_ts)) + '</td>'
         + '<td>' + demandCell + '</td>'
         + '<td>' + esc(res) + '</td></tr>';
@@ -1122,7 +1233,7 @@
   // 「运维监控」在页内 iframe 打开 /ops 看板（不再 window.open 跳出去）；
   // 「每日对账」数据只在授权中心，这页如实说明，不假装有内容。
   const TAB_TITLE = {
-    users: '用户管理', members: '会员管理', stats: '使用统计', config: '系统配置',
+    home: '概览', users: '用户管理', members: '会员管理', stats: '使用统计', config: '系统配置',
     ai: 'AI 计费', health: '平台健康', cookies: 'Cookie 池',
     ops: '运维监控', recon: '每日对账', bgm: '背景音乐',
   };
@@ -1342,6 +1453,11 @@
     });
     document.querySelectorAll('.tab[data-tab]').forEach((b) => {
       b.classList.toggle('on', b.dataset.tab === name);
+    });
+    // 顶部四个入口：home 单独高亮；其余高亮所属分组（current 只管高亮，open 管下拉）。
+    document.querySelectorAll('.navgroup').forEach((g) => {
+      const kids = [...g.querySelectorAll('.tab[data-tab]')].map((b) => b.dataset.tab);
+      g.classList.toggle('current', kids.includes(name));
     });
     if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
     // iframe 懒加载：第一次切到「运维监控」才去请求 /ops，避免一进后台就多拉一个页面。
@@ -1958,6 +2074,84 @@
     // 端分布（网页/Mac/Win 设备）与装机统计都是旁路，中心不可达不影响功能表。
     loadPlatformSplit().catch(() => {});
     loadInstallStats().catch(() => {});
+    loadLlmUsage().catch(() => {});
+    loadScriptPool().catch(() => {});
+  }
+
+  // 大模型使用（2026-12-06）：网关 usage.jsonl 按模型聚合。覆盖走网关的
+  // DeepSeek 与桌面端直连智谱/火山后异步上报的用量。只展示统计，无正文。
+  async function loadLlmUsage() {
+    const box = $('llmUsageBox');
+    if (!box) return;
+    try {
+      const d = await api('/api/admin/llm-usage?days=' + _statsDays);
+      if (!d || d.ok === false) {
+        box.innerHTML = '<p class="note">大模型用量不可用：' + esc((d && d.error) || '未知原因') + '</p>';
+        return;
+      }
+      const models = d.models || [];
+      if (!models.length) {
+        box.innerHTML = '<p class="note">近 ' + _statsDays + ' 天没有大模型调用记录。</p>';
+        return;
+      }
+      const num = (n) => numFmt(n || 0);
+      const ts = (t) => t ? new Date(t * 1000).toLocaleString('zh-CN', {hour12:false}) : '—';
+      const rows = models.map((m) => {
+        const okRate = m.calls ? (m.ok / m.calls * 100).toFixed(0) + '%' : '—';
+        const src = m.sources || {};
+        const srcTag = Object.keys(src).map((k) => esc(k) + ' ' + src[k]).join(' / ');
+        return '<tr><td>' + esc(m.model) + '<br><span class="note">' + srcTag + '</span></td>'
+          + '<td class="real">' + num(m.calls) + '</td>'
+          + '<td class="real">' + esc(okRate) + '</td>'
+          + '<td class="real">' + num(m.prompt_tokens) + '</td>'
+          + '<td class="real">' + num(m.completion_tokens) + '</td>'
+          + '<td class="real">' + esc(ts(m.last_ts)) + '</td></tr>';
+      });
+      box.innerHTML = table(['模型', '调用', '成功', '输入 token', '输出 token', '最近调用'], rows, '')
+        + '<p class="note">共 ' + num(d.rows) + ' 条调用记录 · 近 ' + _statsDays
+        + ' 天。输入/输出 token 为总量；成本请按各平台单价核算（智谱/火山等直连平台'
+        + '不经过网关时，由桌面端异步上报用量后才会出现在这里）。</p>';
+    } catch (e) {
+      box.innerHTML = '<p class="note">大模型用量加载失败：' + esc(e.message || e) + '</p>';
+    }
+  }
+
+  // 写稿模型池（2026-12-07）：服务端多家免费模型互备状态。只读、不暴露完整 key。
+  async function loadScriptPool() {
+    const box = $('scriptPoolBox');
+    if (!box) return;
+    try {
+      const d = await api('/api/admin/script-model-pool');
+      if (!d || d.ok === false) {
+        box.innerHTML = '<p class="note">写稿模型池状态不可用：' + esc((d && d.detail) || '未知原因') + '</p>';
+        return;
+      }
+      const chain = (d.chain || []).join(' → ');
+      const rows = (d.providers || []).map((p) => {
+        const k = p.key || {};
+        const state = k.configured
+          ? '<span class="chip">已配置 ' + esc(k.prefix) + '</span>'
+          : '<span class="note">未配置</span>';
+        return '<tr><td class="real">' + esc(p.order) + '</td>'
+          + '<td>' + esc(p.name) + '<br><span class="note">' + esc(p.model) + '</span></td>'
+          + '<td>' + esc(p.endpoint) + '</td>'
+          + '<td>' + state + '</td></tr>';
+      });
+      const g = d.gateway || {};
+      const bal = (g.balance_cny !== null && g.balance_cny !== undefined)
+        ? '¥' + esc(g.balance_cny) : '余额未知';
+      const gState = g.available === true ? '<span class="chip">可用</span>'
+        : (g.available === false ? '<span class="note">欠费/不可用</span>' : '<span class="note">未探测</span>');
+      rows.push('<tr><td class="real">兜底</td>'
+        + '<td>' + esc(g.name || 'DeepSeek（网关兜底）') + '<br><span class="note">' + bal + '</span></td>'
+        + '<td>网关</td><td>' + (g.configured ? gState : '<span class="note">未配置</span>') + '</td></tr>');
+      box.innerHTML = '<p class="note">切换链：' + esc(chain) + '</p>'
+        + table(['顺序', '模型', '端点', '状态'], rows, '')
+        + (d.last_used ? '<p class="note">最近一次：' + esc(d.last_used) + '</p>' : '')
+        + '<p class="note">被限流/报错自动切下一家；三家免费全挂才走 DeepSeek 兜底（充值后恢复），最后回落轻量正本。key 仅显示前缀。</p>';
+    } catch (e) {
+      box.innerHTML = '<p class="note">写稿模型池加载失败：' + esc(e.message || e) + '</p>';
+    }
   }
 
   // 三端设备分布：网页版 / Mac / Windows 各多少台设备、多少账号、活跃。
@@ -2582,10 +2776,10 @@
     $('quotaPanel').style.display = '';
     $('gate').style.display = 'none';
     $('tabs').style.display = '';
-    // 默认落在「用户管理」：进后台第一件要干的事通常是看人。
+    // 2026-12-07：默认落在「概览」首页（功能分组快捷入口），不再一进来就是用户管理。
     // 从 App 的「网页后台」按钮进来时 URL 带 #platform-health，仍然直落健康面板。
-    const want = (location.hash || '').replace('#', '');
-    const start = TAB_TITLE[want] ? want : 'users';
+    const want = (location.hash || '').replace('#', '').replace('platform-health', 'health');
+    const start = TAB_TITLE[want] ? want : 'home';
     showTab(start);
     if (start === 'health') {
       // 奔着数据来的：三个折叠区先展开，否则切到面板只看到三个「点击展开」
@@ -2649,7 +2843,29 @@
   // 页签切换。运维监控 / 每日对账 也在后台内打开 —— 不再 window.open 跳新窗口，
   // 点页签就该留在同一个界面里（跳出去还得重新输运维密钥）。
   document.querySelectorAll('.tab[data-tab]').forEach((b) => {
-    b.addEventListener('click', () => showTab(b.dataset.tab));
+    b.addEventListener('click', () => {
+      showTab(b.dataset.tab);
+      document.querySelectorAll('.navgroup').forEach((g) => g.classList.remove('open'));
+    });
+  });
+  // 分组导航：点组名展开/收起子菜单，点子项跳转后自动收起。
+  document.querySelectorAll('.navgroup > button').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const g = btn.parentElement;
+      const wasOpen = g.classList.contains('open');
+      document.querySelectorAll('.navgroup').forEach((x) => x.classList.remove('open'));
+      if (!wasOpen) g.classList.add('open');
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.navgroup')) {
+      document.querySelectorAll('.navgroup').forEach((x) => x.classList.remove('open'));
+    }
+  });
+  // 首页快捷入口 → 直达对应功能
+  document.querySelectorAll('.portal-link[data-go]').forEach((b) => {
+    b.addEventListener('click', () => showTab(b.dataset.go));
   });
   ['userSearch', 'userFilter'].forEach((id) => {
     const el = $(id);

@@ -46,8 +46,11 @@ const WEB_CAPS = {
 // 仅桌面端 → 网页版不得声称可用
 const DESK_CAPS = [
   'subscribe', 'torrent', 'extension', 'commentary', 'compress', 'sr', 'share', 'page',
-  'bridge', 'dwvideo', 'matting', 'idphoto', 'ffmpeg_tools', 'library', 'retention', 'crypto',
+  'bridge', 'dwvideo', 'matting', 'idphoto', 'ffmpeg_tools', 'library', 'retention',
   // 2026-10-25：archive（一键归档网盘）卡片已随「网盘只做下载」的定位下线并删除，不再计入
+  // 2026-12-08：与线上 web/index.html 对齐——新增 clouddrive（网盘下载）、docconvert（文档转换）
+  //   两张「仅桌面」卡；crypto（保险箱）卡片已从「更多功能」页下线（页面不再渲染，功能入口在别处）。
+  'clouddrive', 'docconvert',
 ];
 
 // 卡片格式：<div class="app-intro-card[ app-intro-card--desk]" data-cap="xxx"> … <span class="app-intro-tag tag-web|tag-desktop">
@@ -60,7 +63,7 @@ const cards = [];
 let m;
 while ((m = cardRe.exec(intro)) !== null) cards.push({ cap: m[1], body: m[2] });
 
-assert.equal(cards.length, 24, `「更多功能」页应有 24 张能力卡片，实际 ${cards.length}`);
+assert.equal(cards.length, 25, `「更多功能」页应有 25 张能力卡片，实际 ${cards.length}`);
 
 const caps = cards.map((c) => c.cap);
 assert.equal(new Set(caps).size, caps.length, 'data-cap 不得重复：' + caps.filter((c, i) => caps.indexOf(c) !== i).join(','));
@@ -116,7 +119,9 @@ if (hasStats) {
 
 // ---- app.js 计数接线：卡片增删后数字自动跟上（仅页面保留统计元素时才需要）----
 if (hasStats) {
-  const statsStart = appJs.indexOf("// ---- 「更多功能」页能力计数");
+  // 2026-12-08：页面/注释已由「更多功能」更名为「功能介绍」（app.js 锚点同步改名），
+  // 旧锚点导致守卫误报「缺少接线」；实现本身未变（卡片遍历 + 双标签计数 + 回写）。
+  const statsStart = appJs.indexOf("// ---- 「功能介绍」页能力计数");
   assert.ok(statsStart > 0, 'app.js 缺少「更多功能」页能力计数接线');
   const stats = appJs.slice(statsStart, statsStart + 900);
   assert.ok(/querySelectorAll\('#appIntroGroups \.app-intro-card'\)/.test(stats), '计数必须遍历真实的卡片容器');

@@ -4264,7 +4264,9 @@ def cookie_contribute(payload: dict, request: Request) -> dict:
     if domain == "bilibili.com" and "=" not in cookie:
         cookie = f"SESSDATA={cookie}"
     ip = (request.client.host if request.client else "") or ""
-    if not _sync_rate_ok(ip):
+    # 2026-12-05：按 (IP,域名) 限流。扩展 autoPush 一次批量推多个站（实测1秒12个域），
+    # 旧口径「每IP 30秒一次」只放行第一个、其余全 429（日志里 127.0.0.1 的 38 条）。
+    if not _sync_rate_ok(ip, domain):
         raise HTTPException(status_code=429, detail="操作过于频繁，请稍后再试")
     ok = verify_cookie(domain, cookie)
     if ok is False:

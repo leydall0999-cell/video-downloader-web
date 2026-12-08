@@ -746,6 +746,94 @@ def admin_llm_usage(days: int = 30, request: Request = None) -> dict[str, Any]:
             "file": str(uf)}
 
 
+@router.get("/api/admin/script-model-pool")
+def admin_script_model_pool(request: Request = None) -> dict[str, Any]:
+    """写稿模型池状态（2026-12-07）。只读，require_admin。
+
+    数据源 = scriptd 的 `/opt/vdl-scriptd/models_pool.json`（三家免费 key）+ 网关
+    `/opt/vdl-gateway/upstream.json`（DeepSeek 兜底）。**只返回状态，绝不返回完整
+    key**：每家只有「名称 / 模型 / 端点域名 / key 前缀(前6位) / 是否已配置」，
+    以及网关兜底余额是否可用。给后台「写稿模型池」卡片读，方便超管一眼看出
+    「现在用哪家、被限流切到哪、兜底通不通」。
+    """
+    require_admin(request)
+    import json as _json
+    import os as _os
+    from pathlib import Path
+
+    def _key_info(k: str) -> dict[str, Any]:
+        k = str(k or "")
+        return {"configured": len(k) >= 12,
+                "prefix": (k[:6] + "…") if len(k) >= 12 else "",
+                "length": len(k)}
+
+    providers: list[dict[str, Any]] = []
+    pool_file = Path("/opt/vdl-scriptd/models_pool.json")
+    pool_order: list[str] = []
+    if pool_file.is_file():
+        try:
+            data = _json.loads(pool_file.read_text(encoding="utf-8"))
+            for i, p in enumerate(data.get("providers") or []):
+                base = str(p.get("base_url") or "")
+                domain = base.split("//")[-1].split("/")[0] if base else ""
+                providers.append({
+                    "order": i + 1,
+                    "name": p.get("name") or p.get("model") or "(未命名)",
+                    "model": p.get("model") or "",
+                    "endpoint": domain,
+                    "key": _key_info(p.get("api_key")),
+                })
+                pool_order.append(p.get("name") or p.get("model") or "?")
+        except Exception:  # noqa: BLE001 — 后台只读不该 500
+            pass
+
+    # 网关兜底：上游余额（不暴露 key）
+    gateway = {"name": "DeepSeek（网关兜底）", "configured": False,
+               "available": None, "balance_cny": None}
+    up_file = Path("/opt/vdl-gateway/upstream.json")
+    if up_file.is_file():
+        try:
+            up = _json.loads(up_file.read_text(encoding="utf-8"))
+            key = str(up.get("api_key") or "")
+            gateway["configured"] = len(key) >= 12
+            gateway["prefix"] = (key[:6] + "…") if len(key) >= 12 else ""
+            gateway["models"] = up.get("models") or []
+            try:
+                import urllib.request as _ur
+                base = str(up.get("base_url") or "").rstrip("/")
+                req = _ur.Request(base + "/user/balance",
+                                  headers={"Authorization": "Bearer " + key})
+                with _ur.urlopen(req, timeout=6) as resp:
+                    bal = _json.loads(resp.read().decode("utf-8"))
+                gateway["available"] = bool(bal.get("is_available"))
+                for info in bal.get("balance_infos") or []:
+                    if str(info.get("currency", "")).upper() in ("CNY", "RMB"):
+                        gateway["balance_cny"] = info.get("total_balance")
+            except Exception:  # noqa: BLE001 — 余额查不到就留 None
+                pass
+        except Exception:  # noqa: BLE001
+            pass
+
+    # 最近一次走哪家：scriptd journal 的最后一条 [pool] 行
+    last_used = ""
+    try:
+        import subprocess as _sp
+        j = _sp.run(["journalctl", "-u", "vdl-scriptd", "--since", "-1 day",
+                     "--no-pager"], capture_output=True, timeout=8)
+        for line in (j.stdout or b"").decode("utf-8", "ignore").splitlines():
+            if "[pool]" in line and ("出稿" in line or "✓" in line):
+                last_used = line.split("[pool]", 1)[-1].strip()[:120]
+    except Exception:  # noqa: BLE001
+        pass
+
+    return {"ok": True,
+            "chain": pool_order + [gateway["name"]] + ["轻量正本（本地兜底）"],
+            "providers": providers,
+            "gateway": gateway,
+            "last_used": last_used,
+            "pool_file": str(pool_file)}
+
+
 @router.get("/api/admin/audit")
 def admin_audit_log(request: Request = None, limit: int = 200) -> dict[str, Any]:
     """超级管理员：后台写操作审计。
