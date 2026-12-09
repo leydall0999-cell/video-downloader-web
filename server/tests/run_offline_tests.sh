@@ -382,6 +382,11 @@ run_one test_profile_cache_cap.py
 #  会直接 ImportError 让守护进程整体起不来（详见 test_worker_resolver_imports.py 头）。
 run_one test_worker_resolver_imports.py
 
+#  遥测端点鉴权守卫（安全审计 F-01，2026-12-09）：公网匿名写入缺口回归。
+#  /api/telemetry/report 此前未配 token 即放行，实测公网可匿名污染需求榜；
+#  现改为必须带 X-Telemetry-Token（VDL_TELEMETRY_TOKEN 或 VDL_COOKIE_SYNC_TOKEN）。
+run_one test_telemetry_auth.py
+
 echo ""
 echo "========================================="
 echo "  通过: $PASS   失败: $FAIL"

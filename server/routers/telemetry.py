@@ -11,10 +11,13 @@
       resolve_fail   → resolve_demand.record_demand(host, category=..., path_hash=...)
   巡检（platform_health_check._load_evidence）**零改动**即可消费，从而反映真实主力端。
 
-鉴权：
-  VDL_TELEMETRY_TOKEN 配置后强制校验（X-Telemetry-Token 头）；**未配置则放行**
-  （过渡期让链路先通，生产应配置——host 是公开域名、无利益驱动，且 record_* 自带
-  60s 同 host 节流 + 2MB 截断，伪造刷爆风险可控）。
+鉴权（2026-12-09 安全审计 F-01 收紧）：
+  必须持 `X-Telemetry-Token` 头，值与服务端 `VDL_TELEMETRY_TOKEN` 或
+  `VDL_COOKIE_SYNC_TOKEN` 任一相同才放行；**两者都未配置时 fail-closed（拒绝）**。
+  · 为什么复用 cookie sync token：桌面端启动就会从 ~/.videodownloader/cloud_sync.json
+    把它注入 VDL_COOKIE_SYNC_TOKEN，无需新增客户端配置即可继续上报；
+  · 旧版「未配置即放行」是过渡期设计，实测公网可匿名写入（curl 200 ok:true），
+    虽刷不爆磁盘（60s 节流 + 2MB 截断）但可伪造需求记录污染需求榜，故收紧。
 
 隐私（2026-12-09 收紧）：只收 host + 路径指纹 `sha256(path)[:16]`。新客户端发
 `path_hash`；旧客户端若仍发 `url`，这里**立即哈希后丢弃原文**，绝不落库/二次上报。
@@ -23,6 +26,7 @@ record_success / record_demand 内部同样不存原始 URL。
 """
 from __future__ import annotations
 
+import hmac
 import os
 import time
 from typing import Any, Optional
@@ -33,12 +37,19 @@ router = APIRouter()
 
 
 def _token_ok(request: Request) -> bool:
-    tok = (os.environ.get("VDL_TELEMETRY_TOKEN") or "").strip()
-    if not tok:
-        # 未配置 = 过渡期放行（见模块 docstring）
-        return True
+    """持令牌才放行；服务端两把钥匙都未配时 fail-closed（F-01）。
+
+    两把钥匙：`VDL_TELEMETRY_TOKEN`（专用）优先，`VDL_COOKIE_SYNC_TOKEN`（桌面端
+    启动即注入的现成共享令牌）兜底——后者让存量 App 无需改配置即可继续上报。
+    """
     got = (request.headers.get("X-Telemetry-Token") or "").strip()
-    return got == tok
+    if not got:
+        return False
+    for name in ("VDL_TELEMETRY_TOKEN", "VDL_COOKIE_SYNC_TOKEN"):
+        tok = (os.environ.get(name) or "").strip()
+        if tok and hmac.compare_digest(got, tok):
+            return True
+    return False
 
 
 def _host_ok(host: str) -> bool:
