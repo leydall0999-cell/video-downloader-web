@@ -244,7 +244,7 @@
     <div class="stats" id="rdStats"><div class="empty">输入密钥后加载</div></div>
     <div class="recent">
       <table>
-        <thead><tr><th>站点</th><th>需求周数</th><th>记录数</th><th>分类</th><th>最近一次</th><th>样例链接</th></tr></thead>
+        <thead><tr><th>站点</th><th>需求周数</th><th>记录数</th><th>分类</th><th>最近一次</th><th>路径指纹</th></tr></thead>
         <tbody id="rdBody"></tbody>
       </table>
     </div>
@@ -766,7 +766,7 @@ async function loadResolveDemand(key){
       const last = x.last_ts ? new Date(x.last_ts*1000).toLocaleDateString() : '-';
       const wkTip = (x.weeks||[]).length ? `命中周（周一）：${(x.weeks||[]).join('、')}` : '';
       return `<tr><td class="path">${esc(x.host)}</td><td title="${esc(wkTip)}"><b>${wc(x)}</b></td><td>${x.total}</td>`+
-        `<td>${cats}</td><td>${last}</td><td class="path" title="${esc(x.last_url||'')}">${esc((x.last_url||'-').slice(0,60))}</td></tr>`;
+        `<td>${cats}</td><td>${last}</td><td class="path" title="sha256(path)[:16]，隐私收紧后不再记录原始链接">${esc(x.last_path_hash||'-')}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="empty">暂无需求登记（出现解析失败后自动累计）</td></tr>';
   } catch(err){
     $('rdStats').innerHTML = `<div class="err">加载失败：${esc(err.message)}</div>`;

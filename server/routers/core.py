@@ -1297,10 +1297,14 @@ def _merge_peer_demand(local_rows: list, days: int) -> tuple[bool, list]:
                 cur["categories"][c] = cur["categories"].get(c, 0) + int(n or 0)
             if float(r.get("last_ts") or 0) >= float(cur.get("last_ts") or 0):
                 cur["last_ts"] = r.get("last_ts")
-                cur["last_url"] = r.get("last_url") or cur.get("last_url")
+                cur["last_path_hash"] = (r.get("last_path_hash")
+                                         or cur.get("last_path_hash") or "")
+            cur["last_url"] = ""   # 隐私：旧对端仍可能回传 last_url，一律丢弃
             cur["nodes"] = ["cn", "hk"]
         else:
             row = dict(r)
+            row["last_url"] = ""
+            row["last_path_hash"] = r.get("last_path_hash") or ""
             row["weeks_count"] = _demand_weeks(r)
             row["days_count"] = row["weeks_count"]
             row["nodes"] = ["hk"]
@@ -1349,10 +1353,14 @@ def _merge_center_demand(rows: list, days: int) -> tuple[bool, list]:
                 cur["categories"][c] = cur["categories"].get(c, 0) + int(n or 0)
             if float(cr.get("last_ts") or 0) >= float(cur.get("last_ts") or 0):
                 cur["last_ts"] = cr.get("last_ts")
-                cur["last_url"] = cr.get("last_url") or cur.get("last_url")
+                cur["last_path_hash"] = (cr.get("last_path_hash")
+                                         or cur.get("last_path_hash") or "")
+            cur["last_url"] = ""   # 隐私：中心/旧对端若带原始链接，一律丢弃
             cur["nodes"] = sorted(set(cur.get("nodes") or []) | set(cr.get("nodes") or []))
         else:
             row = dict(cr)
+            row["last_url"] = ""
+            row["last_path_hash"] = cr.get("last_path_hash") or ""
             row["nodes"] = sorted(set(cr.get("nodes") or ["app"]))
             by_host[h] = row
     out = sorted(by_host.values(), key=lambda x: (-_demand_weeks(x), -x.get("last_ts", 0)))

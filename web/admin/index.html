@@ -1035,10 +1035,10 @@
         } else {
           never = '<span class="chip bad">从未成功</span>';
         }
-        const url = r.last_url
-          ? '<details class="ev"><summary>最近一条</summary><pre>' + esc(r.last_url) + '</pre></details>'
+        const ph = r.last_path_hash
+          ? '<details class="ev"><summary>路径指纹</summary><pre>' + esc(r.last_path_hash) + '</pre></details>'
           : '';
-        return '<tr><td>' + esc(r.host) + url + '</td>'
+        return '<tr><td>' + esc(r.host) + ph + '</td>'
           + '<td>' + esc(r.weeks_count) + '</td>'
           + '<td>' + esc(r.total) + '</td>'
           + '<td class="real">' + esc(fmtTs(r.last_ts)) + '</td>'
