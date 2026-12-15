@@ -225,6 +225,9 @@ CHINA_DOMAINS: tuple[str, ...] = (
     "yy.com", "cc.163.com", "inke.cn", "shturl.cc", "taolive.taobao.com",
     "chrqj.com",
     "nmwchxx.com",
+    # 2026-12-16 需求榜补齐：南方+（vod/media.nfnews.com）、LibTV（libtv.com），
+    # 添加后桌面端下载走直连、不经海外代理。
+    "nfnews.com", "libtv.com",
 )
 
 

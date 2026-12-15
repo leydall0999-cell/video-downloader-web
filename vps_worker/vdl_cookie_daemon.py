@@ -124,6 +124,9 @@ from xiaohongshu_resolve import resolve as xiaohongshu_resolve  # noqa: E402
 from lespark_resolve import resolve as lespark_resolve  # noqa: E402
 from liblib_resolve import resolve as liblib_resolve  # noqa: E402
 from migu_resolve import resolve as migu_resolve  # noqa: E402
+from nfnews_resolve import resolve as nfnews_resolve  # noqa: E402
+from libtv_resolve import resolve as libtv_resolve  # noqa: E402
+from itouchtv_resolve import resolve as itouchtv_resolve  # noqa: E402
 
 
 def _load_env_file(path: str) -> None:
@@ -195,6 +198,9 @@ _RESOLVERS = {
     "lespark": lespark_resolve,
     "liblib": liblib_resolve,
     "migu": migu_resolve,
+    "nfnews": nfnews_resolve,
+    "libtv": libtv_resolve,
+    "itouchtv": itouchtv_resolve,
 }
 
 

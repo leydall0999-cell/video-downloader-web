@@ -1480,6 +1480,9 @@ _KNOWN_PLATFORM_HOSTS = {
     # lespark.us（短剧/短视频，需登录态）、liblib.tv（AI 绘图分享，图片，需登录态）：
     # 均为已知平台，贴进解析框不要当直链文件透传（走 VPS worker 解析）。
     "lespark.us", "liblib.tv",
+    # 2026-12-16 需求榜补齐：南方+（static.nfnews.com）、LibTV（libtv.com）、
+    # 触电新闻（itouchtv.cn）均为已知平台，走自研解析器 / VPS worker，不当直链透传。
+    "nfnews.com", "libtv.com", "itouchtv.cn",
 }
 
 
@@ -4478,6 +4481,88 @@ def _liblib_info(url: str) -> dict[str, Any]:
     }
 
 
+def _nfnews_info(url: str) -> dict[str, Any]:
+    """南方+（static.nfnews.com）：文章/视频页 HTML 内嵌 mp4 直链，走 ECS worker 纯 HTTP
+    解析；直播分享页（liveToShare）由 worker 用 Playwright 兜底捕获 m3u8/mp4。"""
+    data = _call_vps_worker("nfnews", url)
+    video_url = data.get("video_url") or ""
+    if not video_url:
+        raise ResolveError(
+            "南方+ 解析失败",
+            data.get("error") or "未找到视频流（可能是纯图文页或视频已下线）",
+        )
+    ext = data.get("ext") or "mp4"
+    is_hls = ext == "m3u8"
+    return {
+        "id": data.get("video_id") or "",
+        "title": data.get("title") or "南方+视频",
+        "duration": data.get("duration"),
+        "thumbnail": data.get("thumbnail") or "",
+        "webpage_url": data.get("webpage_url") or url,
+        "extractor_key": "Nfnews",
+        "extractor": "nfnews",
+        "ext": ext,
+        "direct": True,
+        "url": video_url,
+        "protocol": "m3u8_native" if is_hls else "https",
+        "http_headers": {"User-Agent": _DOUYIN_UA, "Referer": "https://static.nfnews.com/"},
+    }
+
+
+def _libtv_info(url: str) -> dict[str, Any]:
+    """LibTV（libtv.com）：AI 视频创作作品页 /detail/<uuid> 内嵌成片 mp4（finalOutput），
+    走 ECS worker 纯 HTTP 解析。"""
+    data = _call_vps_worker("libtv", url)
+    video_url = data.get("video_url") or ""
+    if not video_url:
+        raise ResolveError(
+            "LibTV 解析失败",
+            data.get("error") or "未找到成片地址（作品可能未发布或链接不是作品详情页）",
+        )
+    ext = data.get("ext") or "mp4"
+    is_hls = ext == "m3u8"
+    return {
+        "id": data.get("video_id") or "",
+        "title": data.get("title") or "LibTV作品",
+        "duration": data.get("duration"),
+        "thumbnail": data.get("thumbnail") or "",
+        "webpage_url": data.get("webpage_url") or url,
+        "extractor_key": "LibTV",
+        "extractor": "libtv",
+        "ext": ext,
+        "direct": True,
+        "url": video_url,
+        "protocol": "m3u8_native" if is_hls else "https",
+        "http_headers": {"User-Agent": _DOUYIN_UA, "Referer": "https://www.libtv.com/"},
+    }
+
+
+def _itouchtv_info(url: str) -> dict[str, Any]:
+    """触电新闻/粤TV（itouchtv.cn）：分享页需签名接口（newscontent），走 ECS worker
+    Playwright 拦截响应取 videoUrl（mp4 直链）。"""
+    data = _call_vps_worker("itouchtv", url)
+    video_url = data.get("video_url") or ""
+    if not video_url:
+        raise ResolveError(
+            "触电新闻 解析失败",
+            data.get("error") or "未获取到视频流（链接可能已失效或为图文内容）",
+        )
+    return {
+        "id": data.get("video_id") or "",
+        "title": data.get("title") or "触电新闻视频",
+        "duration": data.get("duration"),
+        "thumbnail": data.get("thumbnail") or "",
+        "webpage_url": data.get("webpage_url") or url,
+        "extractor_key": "Itouchtv",
+        "extractor": "itouchtv",
+        "ext": data.get("ext") or "mp4",
+        "direct": True,
+        "url": video_url,
+        "protocol": "https",
+        "http_headers": {"User-Agent": _DOUYIN_UA, "Referer": "https://m.itouchtv.cn/"},
+    }
+
+
 def _yy_info(url: str, proxy: str = "") -> dict[str, Any]:
     """YY 直播（yy.com / h.yy.com）：直播流地址需 App 端签名，公开 web 接口拿不到直链。
     best-effort：尝试从播放页/公开 API 提取，失败明确告知。
@@ -4710,6 +4795,15 @@ def probe(url: str, cookie: str = "", proxy: str = "") -> dict[str, Any]:
     # liblib.tv：AI 绘图分享（图片），需登录态，走 VPS worker 解析成图直链
     if "liblib.tv" in (host or ""):
         return _liblib_info(url)
+    # 南方+（static.nfnews.com）：文章/视频页 HTML 内嵌 mp4 直链，走 ECS worker 解析
+    if "nfnews.com" in (host or ""):
+        return _nfnews_info(url)
+    # LibTV（libtv.com）：AI 视频作品页内嵌成片 mp4，走 ECS worker 解析
+    if "libtv.com" in (host or ""):
+        return _libtv_info(url)
+    # 触电新闻/粤TV（itouchtv.cn）：签名接口，走 ECS worker Playwright 拦截
+    if "itouchtv.cn" in (host or ""):
+        return _itouchtv_info(url)
     if "yy.com" in (host or ""):
         return _yy_info(url, proxy=proxy)
     # Disney+ Hotstar / KinoPoisk：yt-dlp 已有提取器，显式放行走末尾通用解析，
@@ -6075,6 +6169,15 @@ def _run_once(task: DownloadTask, store: TaskStore, quality_key: str, cookie: st
             elif "liblib.tv" in (_task_host or ""):
                 # liblib.tv：AI 绘图分享（图片），VPS worker 解析成图直链
                 info = _liblib_info(task.url)
+            elif "nfnews.com" in (_task_host or ""):
+                # 南方+：文章页直出 mp4，云 worker 解析
+                info = _nfnews_info(task.url)
+            elif "libtv.com" in (_task_host or ""):
+                # LibTV：作品页内嵌成片 mp4，云 worker 解析
+                info = _libtv_info(task.url)
+            elif "itouchtv.cn" in (_task_host or ""):
+                # 触电新闻/粤TV：云 worker 拦截 newscontent 取 mp4
+                info = _itouchtv_info(task.url)
             elif _is_youtube_host(_task_host):
                 # YouTube：自动降级（免 Cookie + PO Token → Cookie 源自动切换）
                 info = _resolve_youtube(task.url, user_cookie=cookie, proxy=effective_proxy)
