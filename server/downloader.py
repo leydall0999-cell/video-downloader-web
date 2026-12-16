@@ -4324,9 +4324,10 @@ def _weishi_info(url: str, proxy: str = "") -> dict[str, Any]:
 
 
 def _migu_info(url: str, cookie: str = "", proxy: str = "") -> dict[str, Any]:
-    """咪咕视频（miguvideo.com）：走 ECS worker 纯 HTTP 解析。
+    """咪咕视频（miguvideo.com）：走 ECS worker Playwright 解析（2B 方案，2026-12-16）。
 
-    v3 playurl 取明文地址 + WASM 计算 ddCalcu 签名 -> 跟随 GSLB 302 拿到可播 m3u8。
+    旧 v3 明文 + WASM ddCalcu 方案因接口换代（secret/v2 加密）已弃用；现由 worker
+    打开移动详情页、触发播放、取 GSLB 下发的最终 m3u8（让网页自行完成签名）。
     游客态即可（无需登录 Cookie）；CDN 不绑来源 IP，服务端解析 + 任意端下载成立。
     """
     data = _call_vps_worker("migu", url, cookie=cookie)

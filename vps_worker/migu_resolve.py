@@ -1,280 +1,248 @@
 #!/usr/bin/env python3
-"""咪咕视频（miguvideo.com）解析 —— ECS worker，纯 HTTP 版（无浏览器、无需登录态）。
+"""咪咕视频（miguvideo.com）解析 —— ECS Playwright worker（2B 方案，2026-12-16）。
 
-链路（2026-11-14 实测闭环，见当日日志）：
-  1) 从 URL 提取 contId
-  2) GET ``webapi.miguvideo.com/gateway/playurl/v3/play/playurl?contId=..``
-     带官方头 Appcode/Appid/Channel/x-up-client-channel-id → 返回明文 m3u8
-     （``body.urlInfo.url``）。**游客态（urlType=tourist）即可，不需要 Cookie**。
-     注：v2 已 404；v3 是当前有效版本。
-  3) 明文 URL 直接访问会回咪咕自定义码 **661**（缺签名），必须用咪咕自己的
-     ``mgprtcl.wasm`` 算出 ``ddCalcu`` 参数拼上去（wasmtime 在 Python 侧执行，
-     盐值 +6e7/UkVh9XuFSTC5k08Qw==、sv=10012）。
-  4) 带签名的 gslb URL 会 302 到具体 CDN 节点；跟随重定向得到最终可播 m3u8
-     （标准 #EXTM3U + ts 分片）。
+链路沿革：
+  - 旧版（2026-11-14）走 v3 ``gateway/playurl/v3/play/playurl`` 取明文 + wasm 算
+    ``ddCalcu``。该接口现已换代为 ``secret/v2/play/playurl?request=<加密串>``，
+    响应 body 为 AES 加密 hex，旧方案失效。
+  - 新版（本文件）**不逆向 AES/devId/signN**：让咪咕网页自己完成签名，我们只取结果：
+      1) 打开移动详情页 ``m.miguvideo.com/m/detail/<id>``
+      2) 拦截主文档，把反调试跳转函数 ``_0x35d2ed`` 替换成 ``return;``
+         （该函数会把无头浏览器页面跳到 about:blank，非 headless 检测；
+          有头 Xvfb 一样跳。仅本地改响应文本，不改咪咕站点）
+      3) 点「继续观看」等播放按钮触发 playurl 请求
+      4) 从 ``<video>.currentSrc`` / performance 资源 / gslb 响应取最终 m3u8
+         （带 sv/encrypt 的完整签名地址，CDN 不绑来源 IP）
 
-为什么弃用 Playwright 抓流方案：
-  竖屏页在 headless 下会 about:blank（目标页零网络请求，非跨设备跳转拦截器），
-  且 spa 取流依赖 WASM 签名网关，冷启动时序/账号频率都会造成间歇失败。
-  纯 HTTP 方案绕开全部浏览器竞态，服务端稳定、毫秒级、无账号风控。
-
-🔴 CDN 不绑来源 IP：同一签名 URL 从 ECS（与生成端完全不同的 IP）实测
-   HTTP 200 + 12 个 ts 分片；故服务端解析 + 任意端下载成立。
-
-wasm 文件固化在 ``/opt/vdl-worker/mgprtcl.wasm``
-（版本 v_20251124155500_63c16e66，29978 字节；算法底层未变，固定版本比追新版稳）。
-文件缺失时自动从咪咕补下。依赖：``wasmtime``（已装在 worker .venv）。
-
+游客态公开视频即可，无需登录 Cookie；会员/版权受限内容明确报错，不做绕过。
 对外 ``resolve(url, timeout=30, cookie="")`` 供 vdl_cookie_daemon.py 复用，
-返回 dict 或抛 RuntimeError，契约与 finder/lespark 一致。
+返回 dict 或抛 RuntimeError，契约与 finder/itouchtv 一致。
 """
-import ctypes
 import json
-import os
 import re
 import sys
+import time
 import urllib.parse
-import urllib.request
 
-WASM_PATH = "/opt/vdl-worker/mgprtcl.wasm"
-WASM_VERSION = "v_20251124155500_63c16e66"
-WASM_URL = ("https://www.miguvideo.com/mgs/player/prd/"
-            + WASM_VERSION + "/dist/mgprtcl.wasm")
-SALT = "+6e7/UkVh9XuFSTC5k08Qw=="
-SV = "10012"
-CHANNEL_ID = "0132_10010001005"
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/89.0.4343.0 Safari/537.36 Edg/89.0.727.0")
-REFERER = "https://www.miguvideo.com/"
-COOKIE_FILE = "/opt/vdl-worker/cookies/migu.txt"
-
-_HEADERS = {
-    "User-Agent": UA,
-    "Appcode": "miguvideo_default_www",
-    "Appid": "miguvideo",
-    "Channel": "H5",
-    "x-up-client-channel-id": CHANNEL_ID,
-    "Referer": REFERER,
-}
+UA_M = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
+MOBILE_DETAIL = "https://m.miguvideo.com/m/detail/"
+REFERER = "https://m.miguvideo.com/"
+# 反调试跳转函数：函数体内会 location 到 about:blank。精确命中后短路。
+_ANTIDEBUG_FN = "function _0x35d2ed(){"
 
 
 def _log(msg: str) -> None:
     print("[migu] " + msg, file=sys.stderr, flush=True)
 
 
-def _opener():
-    # 不读系统代理（WorkBuddy / ECS 上都可能注入 HTTP_PROXY 导致 SSL EOF）
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-
 def _vid(url: str) -> str:
-    m = re.search(r"/(?:p/(?:vertical|detail)|m/play|p/play)/([0-9a-zA-Z_]+)", url or "")
+    """从各形态链接提取内容 ID。"""
+    m = re.search(r"/(?:m|p)/(?:detail|play|vertical)/([0-9a-zA-Z_]+)", url or "")
     if m:
         return m.group(1)
-    m = re.search(r"[?&](?:cid|contId|pid)=([0-9a-zA-Z_]+)", url or "")
-    return m.group(1) if m else ""
+    for k in ("cid", "contId", "pid", "contentId"):
+        m = re.search(r"[?&]" + k + r"=([0-9a-zA-Z_]+)", url or "")
+        if m:
+            return m.group(1)
+    return ""
 
 
-def _cookie_header(cookie_text: str = "") -> str:
-    """可选：会员/1080P 内容才需要登录态；游客态公开视频不需要。"""
-    raw = (cookie_text or "").strip()
-    if not raw and os.path.exists(COOKIE_FILE):
+def _patch_doc(text: str) -> tuple:
+    """废掉详情页反调试跳转；返回 (新文本, 命中次数)。"""
+    n = text.count(_ANTIDEBUG_FN)
+    if n:
+        text = text.replace(_ANTIDEBUG_FN, _ANTIDEBUG_FN + "return;", 1)
+    return text, n
+
+
+def _cookie_kv(raw: str) -> dict:
+    """把 cookie 文本转成 Playwright add_cookies 列表用的 dict。"""
+    out = {}
+    for part in (raw or "").replace("\n", ";").split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if k and v:
+                out[k] = v
+    return out
+
+
+def _pick_stream(page, streams: list, meta: dict, deadline: float) -> str:
+    """轮询 DOM / 资源 / 网络里的最终播放地址。"""
+    while time.time() < deadline:
         try:
-            with open(COOKIE_FILE, "r", encoding="utf-8") as f:
-                raw = f.read().strip()
+            vals = page.evaluate("""() => {
+                const out = [];
+                const vids = Array.from(document.querySelectorAll('video'));
+                for (const v of vids) {
+                    for (const x of [v.currentSrc, v.src,
+                        ...Array.from(v.querySelectorAll('source')).map(s => s.src)]) {
+                        if (x) out.push(x);
+                    }
+                    const d = v.duration;
+                    if (isFinite(d) && d > 0) out.push('DURATION=' + Math.round(d));
+                }
+                for (const e of performance.getEntriesByType('resource')) {
+                    if (e.name && (e.name.indexOf('.m3u8') >= 0 || e.name.indexOf('.mp4') >= 0)) out.push(e.name);
+                }
+                return out;
+            }""") or []
+            for v in vals:
+                if isinstance(v, str) and v.startswith("DURATION=") and meta["duration"] is None:
+                    try:
+                        meta["duration"] = int(v.split("=", 1)[1])
+                    except Exception:
+                        pass
+                elif (isinstance(v, str) and (".m3u8" in v or ".mp4" in v)
+                      and ("miguvideo" in v or "cmvideo" in v)
+                      and "iflyad" not in v and "ggv.cmvideo" not in v):
+                    if v not in streams:
+                        streams.append(v)
         except Exception:
-            raw = ""
-    if not raw:
-        return ""
-    if "\t" in raw.splitlines()[0]:  # Netscape jar
-        pairs = []
-        for line in raw.splitlines():
-            if not line or line.startswith("#"):
-                continue
-            p = line.split("\t")
-            if len(p) >= 7 and ("miguvideo.com" in p[0].lower() or "cmvideo" in p[0].lower()):
-                pairs.append("%s=%s" % (p[5], p[6]))
-        return "; ".join(pairs)
-    return raw
+            pass
+        if streams:
+            return streams[0]
+        page.wait_for_timeout(1000)
+    return ""
 
 
-def _plain_url(vid: str, rate: int = 3, cookie: str = "") -> tuple:
-    """调 v3 播放接口，返回 (明文 m3u8 URL, 标题)。"""
-    q = urllib.parse.urlencode({
-        "contId": vid, "rateType": str(rate), "xh265": "true",
-        "chip": "mgwww", "channelId": CHANNEL_ID,
-    })
-    api = "https://webapi.miguvideo.com/gateway/playurl/v3/play/playurl?" + q
-    hdr = dict(_HEADERS)
-    ck = _cookie_header(cookie)
-    if ck:
-        hdr["Cookie"] = ck
-    req = urllib.request.Request(api, headers=hdr)
-    with _opener().open(req, timeout=20) as r:
-        d = json.loads(r.read().decode("utf-8", "ignore"))
-    body = d.get("body") or {}
-    info = body.get("urlInfo") or {}
-    plain = info.get("url") or ""
-    if not plain:
-        raise RuntimeError("咪咕播放接口未返回地址（%s / %s）；视频可能下架、需会员或仅限 App。"
-                           % (d.get("code"), d.get("message")))
-    title = ((body.get("content") or {}).get("contName")
-             or (body.get("content") or {}).get("detail") or "咪咕视频")
-    return plain, title
+def resolve(url: str, timeout: int = 60, cookie: str = "") -> dict:
+    from playwright.sync_api import sync_playwright
 
-
-def _ensure_wasm() -> bytes:
-    if not os.path.exists(WASM_PATH):
-        _log("wasm 缺失，从咪咕补下 " + WASM_VERSION)
-        req = urllib.request.Request(WASM_URL, headers={"User-Agent": UA})
-        with _opener().open(req, timeout=25) as r:
-            wb = r.read()
-        with open(WASM_PATH, "wb") as f:
-            f.write(wb)
-    with open(WASM_PATH, "rb") as f:
-        return f.read()
-
-
-def _sign(plain: str) -> str:
-    """用咪咕 mgprtcl.wasm 计算 ddCalcu，返回带签名的 gslb URL。"""
-    from wasmtime import Engine, Store, Module, Linker
-
-    engine = Engine()
-    module = Module(engine, _ensure_wasm())
-    store = Store(engine)
-    linker = Linker(engine)
-    st = {"mem": None, "u8": None, "u32": None}
-
-    def view():
-        mem = st["mem"]
-        if mem is None:
-            return
-        ptr = mem.data_ptr(store)
-        size = mem.data_len(store)
-        addr = ctypes.addressof(ptr.contents)
-        st["u8"] = (ctypes.c_uint8 * size).from_address(addr)
-        st["u32"] = (ctypes.c_uint32 * (size // 4)).from_address(addr)
-
-    # wasm 导入函数（签名与模块声明一致：a/b 四参数，c 单参数，d 零参数）
-    def imp_a(e, t, r, n):
-        view()
-        s = 0
-        for _ in range(r):
-            s += st["u32"][(t + 4) >> 2]
-            t += 8
-        st["u32"][n >> 2] = s
-        return 0
-
-    def imp_b(e, t, r, n):
-        return None
-
-    def imp_c(e):
-        return 0
-
-    def imp_d():
-        return 1
-
-    fns = {"a": imp_a, "b": imp_b, "c": imp_c, "d": imp_d}
-    for imp in module.imports:
-        linker.define_func(imp.module, imp.name, imp.type, fns[imp.name])
-
-    inst = linker.instantiate(store, module)
-    ex = inst.exports(store)
-    st["mem"] = ex["e"]
-    view()
-
-    def s2u(s: str, off: int) -> None:
-        view()
-        b = s.encode("utf-8")
-        for i, ch in enumerate(b):
-            st["u8"][off + i] = ch
-        st["u8"][off + len(b)] = 0
-
-    def u2s(off: int) -> str:
-        view()
-        out = bytearray()
-        while st["u8"][off]:
-            out.append(st["u8"][off])
-            off += 1
-        return out.decode("utf-8", "ignore")
-
-    q = urllib.parse.parse_qs(urllib.parse.urlparse(plain).query)
-    get = lambda k: (q.get(k) or [""])[0]
-    vals = [get("userid"), get("timestamp"), get("ProgramID"),
-            get("Channel_ID"), get("puData"), SALT]
-
-    # 新版 wasmtime 的导出函数签名是 func(store, *args)
-    def call(name, *args):
-        return ex[name](store, *args)
-
-    ptrs = [call("v", len(v) + 1) for v in vals]
-    call("v", 64)
-    t_ptr = call("v", 128)
-    w_ptr = call("v", 128)
-    for v, off in zip(vals, ptrs):
-        s2u(v, off)
-
-    S = call("n")
-    call("i", S, ptrs[2], len(vals[2]))   # ProgramID
-    call("r", S, ptrs[1], len(vals[1]))   # timestamp
-    call("q", S, ptrs[0], len(vals[0]))   # userid
-    call("k", S, 0, 0)
-    call("s", S, 0, 0)
-    call("p", S, ptrs[4], len(vals[4]))   # puData
-    call("j", S, ptrs[3], len(vals[3]))   # Channel_ID
-    call("u", S, ptrs[5], len(vals[5]), w_ptr, 128)
-
-    inter = u2s(w_ptr)
-    i_ptr = call("v", len(inter) + 1)
-    s2u(inter, i_ptr)
-    call("o", S, i_ptr, len(inter))
-    call("l", S, t_ptr, 128)
-    dd = u2s(t_ptr)
-    if not dd:
-        raise RuntimeError("咪咕 WASM 签名返回空（wasm 版本或盐值可能已更新）")
-    return plain + "&ddCalcu=" + urllib.parse.quote(dd, safe="") + "&sv=" + SV
-
-
-def _final_url(signed: str) -> tuple:
-    """跟随 gslb 302，返回最终 200 的节点 URL；失败则退回带签名的 gslb URL。"""
-    try:
-        req = urllib.request.Request(signed, headers={"User-Agent": UA, "Referer": REFERER})
-        with _opener().open(req, timeout=20) as r:
-            body = r.read(4096).decode("utf-8", "ignore")
-            final = r.geturl()
-        if "#EXTM3U" in body or ".ts" in body:
-            _log("GSLB -> %s" % urllib.parse.urlparse(final).netloc)
-            return final, True
-        _log("GSLB 返回非清单(%s)，退回 gslb URL" % r.status)
-    except Exception as e:  # noqa: BLE001
-        _log("GSLB 跟随失败(退回 gslb URL): %s" % str(e)[:120])
-    return signed, False
-
-
-def resolve(url: str, timeout: int = 30, cookie: str = "") -> dict:
     vid = _vid(url)
     if not vid:
-        raise RuntimeError("无法从链接识别咪咕视频 ID（支持 /p/vertical/<id>、/p/detail/<id>、?cid=<id>）。")
+        raise RuntimeError("无法从链接识别咪咕视频 ID（支持 /m/detail/<id>、/p/detail/<id>、?cid=<id> 等）。")
+    target = MOBILE_DETAIL + vid
 
-    plain, title = _plain_url(vid, rate=3, cookie=cookie)
-    _log("contId=%s title=%s plain=%d bytes" % (vid, title[:30], len(plain)))
-    signed = _sign(plain)
-    _log("ddCalcu 已生成")
-    final, resolved = _final_url(signed)
+    streams = []
+    meta = {"title": "", "duration": None}
+    play_errors = []
+    patched = 0
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--mute-audio",
+                  "--disable-blink-features=AutomationControlled"],
+        )
+        try:
+            ctx = browser.new_context(
+                user_agent=UA_M, viewport={"width": 390, "height": 844},
+                locale="zh-CN", is_mobile=True, has_touch=True,
+            )
+            ctx.add_init_script(
+                "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
+                "Object.defineProperty(navigator,'languages',{get:()=>['zh-CN','zh']});"
+            )
+            if cookie:
+                try:
+                    kvs = _cookie_kv(cookie)
+                    if kvs:
+                        ctx.add_cookies([{"name": k, "value": v, "domain": ".miguvideo.com", "path": "/"}
+                                         for k, v in kvs.items()])
+                        _log("注入登录 Cookie %d 项" % len(kvs))
+                except Exception as e:
+                    _log("Cookie 注入失败(忽略): %s" % str(e)[:80])
+            page = ctx.new_page()
+
+            def _patch(route):
+                nonlocal patched
+                try:
+                    resp = route.fetch()
+                    body, n = _patch_doc(resp.text())
+                    if n:
+                        patched += 1
+                    route.fulfill(response=resp, body=body)
+                except Exception:
+                    route.continue_()
+
+            page.route("**/*", lambda r: _patch(r) if r.request.resource_type == "document" else r.continue_())
+
+            def _on_resp(resp):
+                u = resp.url or ""
+                if "playurl" in u:
+                    try:
+                        j = resp.json() or {}
+                        code = str(j.get("code") or "")
+                        if code and code != "200":
+                            play_errors.append("%s %s" % (code, j.get("message") or ""))
+                    except Exception:
+                        pass
+                # gslb 调度响应体直接是最终 m3u8 地址文本（正片）
+                if "gslb" in u or "playurl" in u:
+                    try:
+                        t = (resp.text() or "").strip()
+                        if (t.startswith("http") and ".m3u8" in t
+                                and "iflyad" not in t and "ggv.cmvideo" not in t):
+                            if t not in streams:
+                                streams.insert(0, t)
+                    except Exception:
+                        pass
+
+            page.on("response", _on_resp)
+            page.goto(target, wait_until="domcontentloaded", timeout=30000)
+            # 移动页是 SPA，按钮要等 3~5s 才渲染；太早点击会点空
+            page.wait_for_timeout(4000)
+
+            # 点击「继续观看」触发 playurl → gslb。注意 [class*=play] 会命中
+            # 贴片广告位（十几个），务必只点文案按钮，绝不泛点。
+            clicked = False
+            for sel in ("text=继续观看", "button:has-text('继续观看')"):
+                try:
+                    if page.locator(sel).count():
+                        page.locator(sel).first.click(timeout=3000)
+                        _log("点击播放按钮: " + sel)
+                        clicked = True
+                        break
+                except Exception:
+                    pass
+            if not clicked:
+                # 无「继续观看」按钮时（部分内容直接播放），等 DOM 视频自加载，不点广告位
+                _log("未找到「继续观看」，等待页面自动加载正片")
+
+            deadline = time.time() + max(10, timeout - 18)
+            _pick_stream(page, streams, meta, deadline)
+
+            try:
+                pt = (page.title() or "").strip()
+                pt = re.sub(r"\s*[-|｜]\s*咪咕视频\s*$", "", pt).strip()
+                if pt and not meta["title"]:
+                    meta["title"] = pt
+            except Exception:
+                pass
+        finally:
+            try:
+                browser.close()
+            except Exception:
+                pass
+
+    _log("反调试 patch=%d play_errors=%s streams=%d %s" % (patched, play_errors[:2], len(streams), [s[:130] for s in streams]))
+    out = ""
+    for s in streams:
+        if "#EXTM3U" in s:  # 极少数情况直接拿到清单文本
+            continue
+        if ".m3u8" in s or ".mp4" in s:
+            out = s
+            break
+    if not out:
+        if any("COPYRIGHT" in e for e in play_errors):
+            raise RuntimeError("咪咕该内容在网页端受版权/终端限制，无法在网页解析（版权限制不做绕过）")
+        if any("OFFLINE" in e or "下线" in e for e in play_errors):
+            raise RuntimeError("咪咕该内容已下线")
+        raise RuntimeError("咪咕页面未解析到视频流（可能为直播/会员内容或页面改版）；请确认链接可在浏览器直接播放")
 
     return {
         "ok": True,
-        "title": title,
-        "duration": None,
+        "title": meta["title"] or "咪咕视频",
+        "duration": meta["duration"],
         "video_id": vid,
-        "video_url": final,
+        "video_url": out,
         "webpage_url": url,
         "thumbnail": "",
         "ext": "mp4",
         "protocol": "m3u8",
-        "gslb_url": signed,          # 备用：未跟随 302 的官方调度入口
-        "gslb_resolved": resolved,
-        "http_headers": {"Referer": REFERER, "User-Agent": UA},
+        "http_headers": {"User-Agent": UA_M, "Referer": REFERER, "Origin": "https://m.miguvideo.com"},
     }
 
 
@@ -286,6 +254,6 @@ if __name__ == "__main__":
         sys.exit(1)
     try:
         print(json.dumps(resolve(u, cookie=ck), ensure_ascii=False, indent=2))
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print("FAIL:", str(e), file=sys.stderr)
         sys.exit(2)
