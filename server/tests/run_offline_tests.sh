@@ -388,6 +388,12 @@ run_one test_worker_resolver_imports.py
 #  现改为必须带 X-Telemetry-Token（VDL_TELEMETRY_TOKEN 或 VDL_COOKIE_SYNC_TOKEN）。
 run_one test_telemetry_auth.py
 
+#  邮箱通道巡检告警状态机守卫（2026-12-18）：授权码被 QQ/163 作废后，用户点
+#  「忘记密码」收不到验证码却无人知晓。mail_health_check.py 每 30min 测一次所有
+#  发件账户登录，失效写后台首屏红条 + 钉钉推送。本测试钉死状态机语义
+#  （首轮故障要报/变差报/恢复自动清红条/去重/DRY 不落盘），防改坏还不自知。
+run_one test_mail_health_check.py
+
 echo ""
 echo "========================================="
 echo "  通过: $PASS   失败: $FAIL"
