@@ -436,10 +436,17 @@ def _probe_once(url: str, timeout: int) -> tuple[bool, str]:
 
 
 def probe_link(url: str, timeout: int = DEFAULT_TIMEOUT) -> tuple[bool, str]:
-    """解析 + 拉流；本机 worker 正忙时等 6 秒重试一次，避免把繁忙误报成平台坏。"""
+    """解析 + 拉流；可恢复的瞬态失败等 6 秒重试一次，避免误报成平台故障/限制。
+
+    2026-12-19 补入新片场字节 WAF 挑战（`风控校验未通过`）：实测连续两次采样
+    10 次有 2 次命中挑战，下一轮即恢复；不重试会被 `classify_failure` 归成
+    `blocked`，后台据此显示「内容级限制」是错的。口径与「解析服务正忙」一致，
+    只对明确可恢复的两类文本重试，不掩盖真实 Cookie 过期/会员限制。
+    """
+    retryable = ("解析服务正忙", "风控校验未通过")
     for attempt in range(2):
         ok, detail = _probe_once(url, timeout)
-        if ok or "解析服务正忙" not in detail:
+        if ok or not any(m in detail for m in retryable):
             return ok, detail
         if attempt == 0:
             time.sleep(6)

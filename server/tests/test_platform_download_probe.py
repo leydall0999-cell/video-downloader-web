@@ -136,6 +136,22 @@ def test_failure_classification():
     assert mod.classify_failure("HTTP 403 上游拒绝") == "broken"
 
 
+def test_probe_link_retries_transient_waf_challenge(monkeypatch):
+    """新片场字节 WAF 挑战是瞬态：重试一次后通过，不许落 blocked 误报。"""
+    calls: list[str] = []
+
+    def _fake_once(url: str, timeout: int):
+        calls.append(url)
+        if len(calls) == 1:
+            return False, "新片场风控校验未通过 · [cookie_invalid_or_expired]"
+        return True, "HTTP 206 · 65536 bytes"
+
+    monkeypatch.setattr(mod, "_probe_once", _fake_once)
+    monkeypatch.setattr(mod.time, "sleep", lambda _s: None)
+    ok, detail = mod.probe_link("https://www.xinpianchang.com/a1", 10)
+    assert ok and "206" in detail and len(calls) == 2
+
+
 def test_report_covers_catalog_every_three_days(tmp_path):
     tasks = tmp_path / "tasks_state.json"
     tasks.write_text(json.dumps({"tasks": []}), encoding="utf-8")
