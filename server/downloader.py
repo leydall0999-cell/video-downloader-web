@@ -4436,11 +4436,46 @@ def _nmw_info(url: str, proxy: str = "") -> dict[str, Any]:
     }
 
 
-def _tudou_info(url: str, proxy: str = "") -> dict[str, Any]:
+def _youku_dispatch(url: str, cookie: str = "", proxy: str = "") -> dict[str, Any]:
+    """优酷统一入口（UPS + 共享池 Cookie/ckey）。"""
+    _yk_cookie = cookie
+    _yk_ckey = ""
+    try:
+        from cookie_pool import get_cookie as _pool_get, get_ckey as _pool_ckey
+
+        if not _yk_cookie:
+            _yk_cookie = _pool_get("youku.com") or ""
+        _yk_ckey = _pool_ckey("youku.com") or ""
+    except Exception:
+        pass
+    try:
+        return _youku_info(url, _yk_cookie, _yk_ckey, proxy=proxy)
+    except ResolveError:
+        raise
+    except Exception as _e:
+        raise ResolveError(
+            "优酷解析失败", f"UPS 通道异常：{type(_e).__name__} {_e}", category="parse_failed"
+        ) from None
+
+
+_TUDOU_ID_RE = re.compile(r"/id_([0-9A-Za-z=_-]+)\.html")
+
+
+def _tudou_youku_url(url: str) -> str:
+    """土豆视频 id_X... 与优酷共用同一套视频 ID，可直接拼出优酷播放页。"""
+    m = _TUDOU_ID_RE.search(url or "")
+    if not m:
+        return ""
+    return "https://v.youku.com/v_show/id_%s.html" % m.group(1)
+
+
+def _tudou_info(url: str, proxy: str = "", cookie: str = "") -> dict[str, Any]:
     """土豆：2016 年起已并入优酷、主站停止运营。
 
-    若用户给出的是仍能解析的旧土豆视频链接，尝试 302 展开看是否跳转到 youku，
-    是则转优酷通道复用其解析能力；否则明确告知已停运，不再误报"暂未实现解析器"。
+    1) 旧土豆链接仍能 302 时，展开到优酷后转优酷通道；
+    2) 主站停运后 302 已失效，但**视频 ID 与优酷共用**（id_X... 同 ID），直接拼
+       https://v.youku.com/v_show/id_<id>.html 走优酷通道；
+    3) 连 ID 都识别不出才明确报「已停运」。
     """
     try:
         expanded = _expand_generic_302(url, proxy=proxy, allowed_hosts=("youku.com", "v.youku.com"))
@@ -4448,9 +4483,24 @@ def _tudou_info(url: str, proxy: str = "") -> dict[str, Any]:
             logger.info("[tudou] 重定向到优酷，转优酷通道: %s", expanded)
             if expanded.endswith("youku.com"):
                 expanded = expanded.replace("www.youku.com", "v.youku.com", 1)
-            return _youku_info(expanded, "", "", proxy=proxy)
+            return _youku_dispatch(expanded, cookie=cookie, proxy=proxy)
     except Exception as e:
         logger.info("[tudou] 展开失败: %s", str(e)[:120])
+
+    youku_url = _tudou_youku_url(url)
+    if youku_url:
+        logger.info("[tudou] 主站停运，按同 ID 迁移到优酷: %s", youku_url)
+        try:
+            return _youku_dispatch(youku_url, cookie=cookie, proxy=proxy)
+        except ResolveError as e:
+            hint = getattr(e, "hint", "") or ""
+            raise ResolveError(
+                "土豆已并入优酷：该视频在优酷有同 ID 存档但暂不可解析",
+                "已按同 ID 迁移到优酷播放页 %s，但优酷解析失败：%s %s"
+                % (youku_url, str(e)[:120], hint[:160]),
+                category=getattr(e, "category", "") or "parse_failed",
+            ) from None
+
     raise ResolveError(
         "土豆视频已停止运营",
         "土豆网于 2016 年并入优酷，原站视频已迁移/下线。\n"
@@ -4767,6 +4817,34 @@ def _itouchtv_info(url: str) -> dict[str, Any]:
     }
 
 
+def _pptv_info(url: str, cookie: str = "") -> dict[str, Any]:
+    """PPTV 聚力（v.pptv.com/show/<id>.html）：播放地址需 RSA+3DES 签名后的
+    oneplay.api.pptv.com/ups-service/play 返回，裸拼 playlink 报 errorCode=103。
+    走 ECS worker 让页面播放器自己完成签名，只截最终 m3u8。"""
+    data = _call_vps_worker("pptv", url, cookie=cookie)
+    video_url = data.get("video_url") or ""
+    if not video_url:
+        raise ResolveError(
+            "PPTV 解析失败",
+            data.get("error") or "未获取到视频流（可能为会员/版权受限内容或链接已失效）",
+        )
+    return {
+        "id": data.get("video_id") or "",
+        "title": data.get("title") or "PPTV视频",
+        "duration": data.get("duration"),
+        "thumbnail": data.get("thumbnail") or "",
+        "webpage_url": data.get("webpage_url") or url,
+        "extractor_key": "PPTV",
+        "extractor": "pptv",
+        "ext": data.get("ext") or "mp4",
+        "direct": True,
+        "url": video_url,
+        "protocol": data.get("protocol") or "m3u8",
+        "http_headers": data.get("http_headers") or {
+            "User-Agent": _DOUYIN_UA, "Referer": "https://v.pptv.com/"},
+    }
+
+
 def _yy_info(url: str, proxy: str = "") -> dict[str, Any]:
     """YY 直播（yy.com / h.yy.com）：直播流地址需 App 端签名，公开 web 接口拿不到直链。
     best-effort：尝试从播放页/公开 API 提取，失败明确告知。
@@ -4893,24 +4971,7 @@ def probe(url: str, cookie: str = "", proxy: str = "") -> dict[str, Any]:
     # 优酷：yt-dlp 内置 YoukuIE 不生成 ckey 播放签名 → -3007。改走专用 UPS 通道
     # （带共享池 Cookie + ckey 直接拿 m3u8）。[2026-08-24] 用户 Copy as cURL 贡献 ckey。
     if (_host_of(url).endswith("youku.com")):
-        _yk_cookie = cookie
-        _yk_ckey = ""
-        if not _yk_cookie:
-            try:
-                from cookie_pool import get_cookie as _pool_get, get_ckey as _pool_ckey
-
-                _yk_cookie = _pool_get("youku.com") or ""
-                _yk_ckey = _pool_ckey("youku.com") or ""
-            except Exception:
-                pass
-        try:
-            return _youku_info(url, _yk_cookie, _yk_ckey, proxy=effective_proxy)
-        except ResolveError:
-            raise
-        except Exception as _e:
-            raise ResolveError(
-                "优酷解析失败", f"UPS 通道异常：{type(_e).__name__} {_e}", category="parse_failed"
-            ) from None
+        return _youku_dispatch(url, cookie=cookie, proxy=effective_proxy)
     # 用户手动粘贴的 Cookie 持久化缓存：本次解析成功后写盘，
     # 后续同站点解析/下载自动复用，免去每次重粘。
     host = _host_of(url)
@@ -4983,7 +5044,7 @@ def probe(url: str, cookie: str = "", proxy: str = "") -> dict[str, Any]:
         return _ne_info(url, proxy=proxy)
     # 土豆：已并入优酷，尝试重定向或明确停运提示
     if "tudou.com" in (host or ""):
-        return _tudou_info(url, proxy=proxy)
+        return _tudou_info(url, proxy=proxy, cookie=cookie)
     # 微视 / YY 直播：腾讯/YY 签名流，best-effort + 清晰提示
     if "weishi.qq.com" in (host or ""):
         return _weishi_info(url, proxy=proxy)
@@ -5012,6 +5073,9 @@ def probe(url: str, cookie: str = "", proxy: str = "") -> dict[str, Any]:
     # 触电新闻/粤TV（itouchtv.cn）：签名接口，走 ECS worker Playwright 拦截
     if "itouchtv.cn" in (host or ""):
         return _itouchtv_info(url)
+    # PPTV聚力：播放地址需 RSA+3DES 签名，走 ECS worker 让播放器自己签名再截 m3u8
+    if "pptv.com" in (host or ""):
+        return _pptv_info(url, cookie=cookie)
     if "yy.com" in (host or ""):
         return _yy_info(url, proxy=proxy)
     # Disney+ Hotstar / KinoPoisk：yt-dlp 已有提取器，显式放行走末尾通用解析，

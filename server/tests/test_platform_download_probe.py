@@ -162,14 +162,15 @@ def test_sample_links_verified_by_real_fetch():
     for key in ("bilibili", "zhihu", "ted", "letv",
                 "xiaohongshu", "acfun", "migu"):
         assert samples.get(key, {}).get("urls"), key + " 缺少实测样本"
-    # 好看视频：本机可解析但 ECS 生产环境仍无提取器，必须留空样本 + known_limit。
-    assert samples["haokan"]["urls"] == []
-    assert "pending_extractor" in samples["haokan"]["known_limit"]
+    # 2026-12-18：好看视频有 yt-dlp 插件（haokan.py，页面 __PRELOADED_STATE__ 解密），
+    # 插件已下发服务器并实测 206 拉流 ⇒ 样本入库、不再是 known_limit。
+    assert samples["haokan"]["urls"]
+    assert "known_limit" not in samples["haokan"]
     # 百视TV：网页端仅试看片段，永远下载不到完整视频，保持空样本 + known_limit。
     assert samples["bestv"]["urls"] == []
     assert samples["bestv"].get("known_limit")
     # PPTV：用户给的 .swf 是 Flash 播放器壳，yt-dlp 用 generic 当普通文件下载，
-    # 是假阳性；v.pptv.com 播放页无解析器。禁止把 .swf 当可播样本入库。
+    # 是假阳性。禁止把 .swf 当可播样本入库。
     assert all(not u.lower().endswith(".swf")
                for val in samples.values() if isinstance(val, dict)
                for u in val.get("urls", []))
@@ -242,6 +243,47 @@ def test_xinpianchang_sample_has_probe_url():
     xpc = samples["xinpianchang"]
     assert xpc["urls"], "新片场样本必须有可探测链接（Cookie 已上服务器）"
     assert any("xinpianchang.com" in u for u in xpc["urls"])
+
+
+def test_pomo_gid_only_kept_for_probe_not_display():
+    """Pomo 的 plugin/gid 是公开内容定位参数：探测链接保留，展示链接仍干净。"""
+    raw = "https://pomo.mom/?plugin=plyr_player&gid=4200"
+    display = mod.sanitize_url(raw, dns_check=False)
+    probe = mod.sanitize_url(raw, dns_check=False, keep_xhs_share_token=True)
+    assert "gid=4200" not in display and "plugin" not in display
+    assert "gid=4200" in probe and "plugin=plyr_player" in probe
+    # 其他平台即使带同名参数也不保留（例外只开给 pomo.mom）
+    other = mod.sanitize_url("https://www.bilibili.com/video/BV1x?gid=4200&plugin=plyr_player",
+                             dns_check=False, keep_xhs_share_token=True)
+    assert "gid" not in other and "plugin" not in other
+
+
+def test_haokan_and_pomo_samples_land():
+    samples = json.loads((SERVER_DIR / "platform_samples.json").read_text(encoding="utf-8"))
+    hk = samples["haokan"]
+    assert hk["urls"] and any("haokan.baidu.com" in u for u in hk["urls"])
+    assert "known_limit" not in hk
+    pm = samples["pomo"]
+    assert pm["urls"] and any("pomo.mom" in u for u in pm["urls"])
+    assert "gid=" in pm["urls"][0]
+
+
+def test_pptv_sample_uses_show_page_and_dispatches_worker():
+    """PPTV 样本必须是 v.pptv.com/show/<id>.html 播放页（.swf 是播放器壳，假阳性）。"""
+    samples = json.loads((SERVER_DIR / "platform_samples.json").read_text(encoding="utf-8"))
+    pv = samples["pptv"]
+    assert pv["urls"], "pptv 必须有可巡检样本"
+    assert all("/show/" in u and u.endswith(".html") for u in pv["urls"])
+    assert "swf" not in pv["urls"][0].lower()
+    src = (SERVER_DIR / "downloader.py").read_text(encoding="utf-8")
+    assert "_call_vps_worker(\"pptv\"" in src
+
+
+def test_m3u8_relative_segments_resolve_against_redirected_url():
+    """m3u8 相对分片必须用「跟随重定向后的最终 URL」作 base（pomo 302 后旧域名 404）。"""
+    src = (SERVER_DIR / "platform_download_probe.py").read_text(encoding="utf-8")
+    assert "final_url = r.geturl() or u" in src
+    assert "urllib.parse.urljoin(final_url, variants[0])" in src
 
 
 def test_admin_endpoint_and_page_wired():

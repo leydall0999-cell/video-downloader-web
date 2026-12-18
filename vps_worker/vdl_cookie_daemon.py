@@ -127,6 +127,7 @@ from migu_resolve import resolve as migu_resolve  # noqa: E402
 from nfnews_resolve import resolve as nfnews_resolve  # noqa: E402
 from libtv_resolve import resolve as libtv_resolve  # noqa: E402
 from itouchtv_resolve import resolve as itouchtv_resolve  # noqa: E402
+from pptv_resolve import resolve as pptv_resolve  # noqa: E402
 
 
 def _load_env_file(path: str) -> None:
@@ -201,6 +202,7 @@ _RESOLVERS = {
     "nfnews": nfnews_resolve,
     "libtv": libtv_resolve,
     "itouchtv": itouchtv_resolve,
+    "pptv": pptv_resolve,
 }
 
 
@@ -606,9 +608,9 @@ def do_resolve(platform, url, cookie=""):
         # chromium 并返回干净错误，避免请求堆积在 _resolve_lock 后饿死后续请求。
         ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
-            # 仅接受 cookie 参数的平台透传（finder 微信视频号 / migu 咪咕）；
+            # 仅接受 cookie 参数的平台透传（finder 微信视频号 / migu 咪咕 / pptv）；
             # 其余 resolver 无 cookie 参数，避免 TypeError。
-            if platform in ("finder", "migu") and cookie:
+            if platform in ("finder", "migu", "pptv") and cookie:
                 fut = ex.submit(resolver, url, cookie=cookie)
             else:
                 fut = ex.submit(resolver, url)

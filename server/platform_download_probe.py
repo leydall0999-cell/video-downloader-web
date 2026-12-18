@@ -95,6 +95,12 @@ _SAFE_TYPE_VALUES = frozenset({"0", "1", "2"})
 _XHS_SHARE_HOSTS = frozenset({"xiaohongshu.com", "www.xiaohongshu.com"})
 _XHS_SHARE_QUERY_KEYS = frozenset({"xsec_token"})
 
+# Pomo（pomo.mom）的播放页用 ?plugin=plyr_player&gid=<内容ID> 定位内容，
+# 去掉这两个参数只剩首页 ⇒ 解析不出视频。它们都是公开内容定位参数（非账号态），
+# 同样只在「探测用链接」保留；后台展示/落盘仍是不带 query 的干净链接。
+_POMO_SHARE_HOSTS = frozenset({"pomo.mom", "www.pomo.mom"})
+_POMO_QUERY_KEYS = frozenset({"plugin", "gid"})
+
 # ── 强登录态平台的巡检 Cookie（私有文件，绝不进报告/历史/后台）──────────────
 # 新片场有字节 WAF：不带有效登录 Cookie 时网页层恒 403，巡检会误报平台坏。
 # 这里只给明确列出的 host 读一份私有 Cookie（运维单独落盘、权限 600），
@@ -199,8 +205,12 @@ def sanitize_url(raw: str, *, dns_check: bool = True,
                 return ""
     path = re.sub(r"/{2,}", "/", p.path or "").rstrip("/")
     keep: list[tuple[str, str]] = []
-    extra_keys = (_XHS_SHARE_QUERY_KEYS
-                  if keep_xhs_share_token and host in _XHS_SHARE_HOSTS else frozenset())
+    extra_keys = frozenset()
+    if keep_xhs_share_token:
+        if host in _XHS_SHARE_HOSTS:
+            extra_keys = _XHS_SHARE_QUERY_KEYS
+        elif host in _POMO_SHARE_HOSTS:
+            extra_keys = _POMO_QUERY_KEYS
     try:
         for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=False):
             key = k.lower()
@@ -349,6 +359,10 @@ def _fetch_bytes(url: str, headers: dict, proxy: str, timeout: int, max_bytes: i
                 return False, "HTTP %d" % status
             body = r.read(max_bytes)
             ctype = (r.headers.get("Content-Type") or "").lower()
+            # 🔴 最终 URL（跟随重定向后的地址）才是 m3u8 相对分片的正确 base：
+            # 如 pomo 的 index.m3u8 会 302 到 svip17.dibgrt.com，分片 /redirect/...
+            # 必须拼在跳转后的域名上；用原始 u 拼会拼回旧域名 ⇒ 404 假失败。
+            final_url = r.geturl() or u
         if not body:
             return False, "HTTP %d 但返回 0 字节" % status
         is_list = "mpegurl" in ctype or urllib.parse.urlparse(u).path.lower().endswith(".m3u8")
@@ -357,7 +371,7 @@ def _fetch_bytes(url: str, headers: dict, proxy: str, timeout: int, max_bytes: i
             variants = [x for x in lines if x and not x.startswith("#")]
             if not variants:
                 return False, "m3u8 里没有可下载分片"
-            nxt = urllib.parse.urljoin(u, variants[0])
+            nxt = urllib.parse.urljoin(final_url, variants[0])
             # 分片请求不需要继承主播放列表的 Range（分段本身可能很小）
             nxt_headers = dict(hs)
             nxt_headers.pop("Range", None)

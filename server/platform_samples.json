@@ -100,7 +100,7 @@
       "youku.com"
     ],
     "n": 1,
-    "known_limit": "服务器侧缺播放签名 ckey，只有带用户 Cookie 才能解析（App 端正常）"
+    "known_limit": "服务器出口 IP 被优酷风控（cloud_ip_bl 反爬页）且公共池无 ckey；2026-12-18 实测桌面端已改本机浏览器抓流可下，服务端维持受限"
   },
   "iqiyi": {
     "name": "爱奇艺",
@@ -177,11 +177,12 @@
   },
   "haokan": {
     "name": "好看视频",
-    "urls": [],
+    "urls": [
+      "https://haokan.baidu.com/v?vid=6300622612138262605"
+    ],
     "hosts": [
       "haokan.baidu.com"
-    ],
-    "known_limit": "本机 yt-dlp 能解析该链接，但 ECS 生产环境同一版本仍返回 pending_extractor；等服务端专用提取器上线后再入库，避免每 3 天报 broken"
+    ]
   },
   "yangshipin": {
     "name": "央视频",
@@ -278,6 +279,24 @@
     ],
     "hosts": [
       "le.com"
+    ]
+  },
+  "pomo": {
+    "name": "Pomo",
+    "urls": [
+      "https://pomo.mom/?plugin=plyr_player&gid=4200"
+    ],
+    "hosts": [
+      "pomo.mom"
+    ]
+  },
+  "pptv": {
+    "name": "PPTV聚力",
+    "urls": [
+      "https://v.pptv.com/show/fteyMJjibbqwPjfU.html"
+    ],
+    "hosts": [
+      "pptv.com"
     ]
   }
 }
