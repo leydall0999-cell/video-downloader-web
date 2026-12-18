@@ -6740,7 +6740,7 @@
     btn.textContent = '选择中…';
     try {
       if (api && api.save_commentary_file_dialog) {
-        const res = await api.save_commentary_file_dialog(id, name);
+        const res = await api.save_commentary_file_dialog(id, name, (localStorage.getItem('vdl_auth_token') || ''));
         if (typeof res === 'string') {
           if (res === 'CANCELLED' || res.startsWith('ERROR: 已取消')) {
             // 用户取消，静默无操作

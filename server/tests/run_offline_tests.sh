@@ -402,6 +402,9 @@ run_one test_story_models.py
 # 未带 Authorization 被登录门禁 401，已登录用户点试听照样失败。
 run_one test_commentary_fetch_auth.py
 
+# 成片保存调用必须带 token（2026-12-18 复发两次：漏传→401→保存后看不到文件）
+run_one test_commentary_save_token.py
+
 echo ""
 echo "========================================="
 echo "  通过: $PASS   失败: $FAIL"
