@@ -2797,3 +2797,10 @@ html.theme-dark .mem-notice { background: #2a2110; border-color: #7c4a1e; border
   .hp-actions { flex-direction: column; align-items: stretch; }
   .hp-btn, .hp-primary { width: 100%; min-width: 0; }
 }
+
+/* 2026-12-18 用户「把详细过程放在这里下方」：审核面板操作按钮下方的步骤明细宿主。
+   只搬 #comStepsPanel 本体、不复制 DOM；高度封顶避免撑破面板。 */
+.com-steps-review-host:empty { display: none; }
+.com-steps-review-host .com-steps-panel { margin-top: .55rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+.com-steps-review-host .com-steps { max-height: 16vh; }
+.com-steps-review-host .com-logs { max-height: 110px; }

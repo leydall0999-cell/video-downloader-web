@@ -1922,6 +1922,9 @@
         <a class="btn btn-success btn-sm" id="comScriptFile" hidden download>⬇ 保存到本机</a>
         <span id="comScriptStatus" class="com-script-status" hidden></span>
       </div>
+      <!-- 2026-12-18 用户「把详细过程放在这里下方」：步骤明细/运行日志从底部粘性进度条搬到审核面板
+           操作按钮下方；JS 把同一个 #comStepsPanel 搬进来，面板收起/最小化时再搬回底部，不复制 DOM。 -->
+      <div id="comStepsReviewHost" class="com-steps-review-host"></div>
     </div>
 
     <p class="com-empty" id="comEmpty" hidden>还没有解说成片。从下载历史库选择视频，或拖入本地视频即可开始。</p>

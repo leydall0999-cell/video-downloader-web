@@ -5762,7 +5762,41 @@
     return { phase, pct };
   };
 
+  // 2026-12-18 用户「把详细过程放在这里下方」：审核面板打开时，把同一个 #comStepsPanel
+  // 从解说进度区搬到「保存修改 / 渲染」按钮下方的宿主；面板收起时搬回原处。
+  // 只搬 DOM 不复制节点，轮询渲染与折叠状态继续作用在同一个元素上。
+  const _stepsBottomParent = el.comStepsPanel ? el.comStepsPanel.parentElement : null;
+  const _stepsBottomNext = el.comStepsPanel ? el.comStepsPanel.nextSibling : null;
+  const _stepsReviewHost = $('comStepsReviewHost');
+  const syncComStepsPlacement = () => {
+    const sp = el.comStepsPanel;
+    if (!sp || !_stepsBottomParent || !_stepsReviewHost || !el.comScriptPanel) return;
+    const inReview = !el.comScriptPanel.hidden;
+    if (inReview) {
+      if (sp.parentElement !== _stepsReviewHost) {
+        _stepsReviewHost.appendChild(sp);
+        if (sp.tagName.toLowerCase() === 'details' && !sp.dataset.reviewAutoOpened) {
+          sp.open = true;
+          sp.dataset.reviewAutoOpened = '1';
+        }
+      }
+      return;
+    }
+    if (sp.parentElement !== _stepsBottomParent) {
+      const anchor = _stepsBottomNext && _stepsBottomNext.parentNode === _stepsBottomParent
+        ? _stepsBottomNext : null;
+      _stepsBottomParent.insertBefore(sp, anchor);
+    }
+  };
+  if (el.comScriptPanel && typeof MutationObserver !== 'undefined') {
+    new MutationObserver(() => syncComStepsPlacement()).observe(el.comScriptPanel, {
+      attributes: true, attributeFilter: ['hidden', 'class'],
+    });
+  }
+  syncComStepsPlacement();
+
   const renderComSteps = (st) => {
+    syncComStepsPlacement();
     const steps = Array.isArray(st.steps) ? st.steps : [];
     const logs = Array.isArray(st.logs) ? st.logs : [];
     if (steps.length === 0) {
