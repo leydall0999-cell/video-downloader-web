@@ -395,6 +395,10 @@ run_one test_telemetry_auth.py
 #  （首轮故障要报/变差报/恢复自动清红条/去重/DRY 不落盘），防改坏还不自知。
 run_one test_mail_health_check.py
 
+# 下载可用性巡检（2026-12-18）：每 3 天从用户使用记录取脱敏链接，实测媒体前 64KB
+# 能否拉到；钉死隐私口径（不带 query/签名/播放直链/用户身份）、全平台覆盖与后台入口。
+run_one test_platform_download_probe.py
+
 # 讲史模型后台详情：不泄露 key / 免费标注 / 用量合并 / 主备顺序，防接口改坏泄露 key。
 run_one test_story_models.py
 

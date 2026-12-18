@@ -670,7 +670,47 @@ def admin_platform_health_ack(request: Request = None) -> dict[str, Any]:
             return {"ok": True, "acked": len(evs), "file": str(p)}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
-    return {"ok": True, "acked": 0, "note": "提醒文件不存在"} 
+    return {"ok": True, "acked": 0, "note": "提醒文件不存在"}
+
+
+@router.get("/api/admin/download-probe")
+def admin_download_probe(request: Request = None) -> dict[str, Any]:
+    """每 3 天的「真实下载可用性」巡检结果（只读，require_admin）。
+
+    与 /api/admin/platform-health 分开：那边是每 12h 的**解析**健康，
+    这边是每 3 天真的去拉一小段媒体字节，验证「解析成功 ≠ 下载成功」。
+
+    隐私口径：巡检脚本只写脱敏链接（scheme://host/path，无 query / 签名 / 账号），
+    不读用户标题、Cookie、播放直链；本端点只做文件读取与透出，不做二次加工。
+    """
+    require_admin(request)
+    import json as _json
+    from pathlib import Path
+
+    _here = Path(__file__).resolve()
+    report = None
+    history: list[dict] = []
+    path_used = ""
+    for _root in (_here.parents[2], _here.parents[1]):
+        _p = _root / "data" / "platform_download_probe.json"
+        if not _p.is_file():
+            continue
+        try:
+            report = _json.loads(_p.read_text(encoding="utf-8"))
+            path_used = str(_p)
+            _hp = _root / "data" / "platform_download_probe_history.jsonl"
+            if _hp.is_file():
+                for line in _hp.read_text(encoding="utf-8").splitlines()[-20:]:
+                    try:
+                        history.append(_json.loads(line))
+                    except Exception:  # noqa: BLE001 - 坏行跳过，不让后台 500
+                        continue
+        except Exception:  # noqa: BLE001
+            report = None
+        if report is not None:
+            break
+    return {"ok": True, "report": report, "history": list(reversed(history)),
+            "file": path_used}
 
 
 @router.get("/api/admin/platform-usage")
