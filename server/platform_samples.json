@@ -160,7 +160,8 @@
   "pearvideo": {
     "name": "梨视频",
     "urls": [
-      "https://www.pearvideo.com/video_1788754"
+      "https://www.pearvideo.com/video_1808478",
+      "https://www.pearvideo.com/video_1808400"
     ],
     "hosts": [
       "pearvideo.com"
@@ -177,7 +178,8 @@
   "yangshipin": {
     "name": "央视频",
     "urls": [
-      "https://w.yangshipin.cn/video?type=0&vid=s000022racg"
+      "https://yangshipin.cn/video/home?vid=a0000697hfc",
+      "https://w.yangshipin.cn/video?type=0&vid=m000017nzck"
     ],
     "hosts": [
       "yangshipin.cn",

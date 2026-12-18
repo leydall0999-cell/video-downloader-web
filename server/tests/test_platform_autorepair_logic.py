@@ -175,6 +175,28 @@ def test_update_failure_is_reported_not_silent(monkeypatch, tmp_path):
     assert len(_tickets(tmp_path)) == 1
 
 
+def test_no_failure_sample_never_upgrades_or_tickets(monkeypatch, tmp_path):
+    """升版前复测无失败样本 ⇒ 不升版、不派单。
+
+    2026-12-02 的 iqiyi/mgtv/yangshipin 三条 update_failed 工单就是反例：
+    根因写着「无失败样本」，却还是升了 yt-dlp，升版失败后落了一张空工单。
+    """
+    fake = _patch(monkeypatch, tmp_path, _UP_FAIL, [_probe_result(3, 3)])
+    rep = pa.repair_platform("iqiyi", "爱奇艺", _URLS)
+    assert rep["status"] == "no_failure_sample"
+    assert fake.update_calls == 0, "没失败样本就不该调 update()"
+    assert _tickets(tmp_path) == [], "没失败样本不该落派单"
+
+    # 连复测结果都没有时同样不升版、不派单
+    (tmp_path / "empty").mkdir(exist_ok=True)
+    fake2 = _patch(monkeypatch, tmp_path / "empty", _UP_FAIL,
+                   [{"ok": True, "results": []}])
+    rep2 = pa.repair_platform("mgtv", "芒果TV", _URLS)
+    assert rep2["status"] == "no_failure_sample"
+    assert fake2.update_calls == 0
+    assert _tickets(tmp_path / "empty") == []
+
+
 def test_dry_run_never_writes_ticket(monkeypatch, tmp_path):
     """干跑只取证：不升版、不出派单（否则人工排查会污染工单列表）。"""
     fake = _patch(monkeypatch, tmp_path, _UP_OK, [_probe_result(0, 3)])

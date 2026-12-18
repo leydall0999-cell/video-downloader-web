@@ -245,6 +245,15 @@ def repair_platform(key: str, name: str, urls: list[str],
     before = run_probe_subprocess(urls)
     rep["before"] = before
     before_ok = sum(1 for r in before.get("results") or [] if r.get("ok"))
+    rc_before = classify_root_cause(before.get("results") or [])
+
+    # 没有任何失败样本 ⇒ 没有可修的目标：升版只会制造
+    # 「update_failed / 无失败样本」的垃圾工单（2026-12-02 三条旧工单就是这么来的）。
+    if rc_before.get("code") == "none":
+        rep.update(status="no_failure_sample", after=before, root_cause=rc_before,
+                   restart_required=False,
+                   note="升版前复测无失败样本，不升级、不出派单")
+        return _finish(rep, say, t0)
 
     # ---- 2. 升版
     upd = {"ok": False, "error": "未执行"}
@@ -341,8 +350,10 @@ def _finish(rep: dict, say, t0: float) -> dict:
     rep["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     st = rep.get("status")
     # 只有「需要人动手」的才落派单：修好的、需要重启的不算派单
-    if st in ("not_fixed", "already_latest", "update_failed", "regressed",
-              "regressed_other"):
+    if (st in ("not_fixed", "already_latest", "update_failed", "regressed",
+               "regressed_other")
+            and (rep.get("root_cause") or {}).get("code") != "none"):
+        # 双保险：无任何失败样本时绝不落派单（历史三条 update_failed 垃圾工单的根因）
         rc = rep.get("root_cause") or {}
         ev = []
         src = (rep.get("after") or rep.get("before") or {}).get("results") or []

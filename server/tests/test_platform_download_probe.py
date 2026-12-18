@@ -43,6 +43,34 @@ def test_sanitize_keeps_only_public_content_ids():
     assert urllib.parse.urlparse(clean).fragment == ""
 
 
+def test_sanitize_keeps_yangshipin_page_type_only():
+    # 央视频 /video?vid=xxx 不带 type 会跳首页 → 误报「解析不到播放地址」；
+    # 但 type 只放行 0/1/2 三个公开枚举，别把权限标记带进报告。
+    import urllib.parse
+    clean = mod.sanitize_url(
+        "https://w.yangshipin.cn/video?type=0&vid=m000017nzck&spm=abc&token=x",
+        dns_check=False)
+    q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(clean).query))
+    assert q == {"type": "0", "vid": "m000017nzck"}, clean
+    bad = mod.sanitize_url(
+        "https://w.yangshipin.cn/video?type=admin&vid=m000017nzck", dns_check=False)
+    q2 = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(bad).query))
+    assert "type" not in q2 and q2.get("vid") == "m000017nzck", bad
+
+
+def test_live_samples_are_not_expired():
+    # 2026-12-18 首轮巡检暴露：旧样本视频已下线（央视频跳 no_video、
+    # 梨视频 videoStatus 返回「该文章已经下线」），平台本身其实是好的。
+    samples = json.loads((SERVER_DIR / "platform_samples.json").read_text(encoding="utf-8"))
+    ysp = samples["yangshipin"]["urls"]
+    pear = samples["pearvideo"]["urls"]
+    assert ysp and pear
+    assert all("s000022racg" not in u for u in ysp)
+    assert all("1788754" not in u for u in pear)
+    # 央视频必须能进播放页：/video/home 路径或带公开 type
+    assert any("/video/home" in u or "type=0" in u or "type=2" in u for u in ysp)
+
+
 def test_sanitize_rejects_private_targets():
     for bad in ("http://localhost/x", "http://127.0.0.1/x", "http://192.168.1.2/v",
                 "http://169.254.169.254/latest/meta-data", "ftp://example.com/v", ""):
@@ -89,6 +117,12 @@ def test_report_covers_catalog_every_three_days(tmp_path):
     assert report["summary"]["total"] >= 50  # 收录平台全量覆盖
     assert all(it["status"] == "no_link" for it in report["platforms"])
     assert all("?" not in u for it in report["platforms"] for u in it["links"])
+
+
+def test_ok_platform_has_no_false_error_reason():
+    """正常平台不该显示「未知错误」（_safe_error('') 会把空串变成它）。"""
+    src = (SERVER_DIR / "platform_download_probe.py").read_text(encoding="utf-8")
+    assert '"reason": _safe_error(reason) if reason else ""' in src
 
 
 def test_no_signed_play_urls_in_source():

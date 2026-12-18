@@ -81,7 +81,11 @@ _SAFE_QUERY_KEYS = frozenset({
     "id", "vid", "fid", "v", "bvid", "aid", "cid", "tid", "pid",
     "p", "page", "list", "playlist", "album", "album_id",
     "video_id", "videoid", "showid", "contentid", "content_id",
+    # 央视频的 /video 页必须带 type=0/2 才能进播放页；只放行这三个公开枚举值，
+    # 其余 type 值（可能是账号/权限标记）一律丢弃。
+    "type",
 })
+_SAFE_TYPE_VALUES = frozenset({"0", "1", "2"})
 
 _BLOCK_MARKERS = (
     "会员", "vip", "付费", "登录", "登陆", "cookie", "地区", "版权", "私密", "私有",
@@ -149,6 +153,9 @@ def sanitize_url(raw: str, *, dns_check: bool = True) -> str:
     try:
         for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=False):
             if k.lower() in _SAFE_QUERY_KEYS and len(v) <= 160:
+                # type 只在央视频公开枚举里放行，避免把权限/账号标记带进报告
+                if k.lower() == "type" and v not in _SAFE_TYPE_VALUES:
+                    continue
                 keep.append((k, v))
     except Exception:  # noqa: BLE001 - 畸形 query 直接全丢
         keep = []
@@ -424,7 +431,9 @@ def run_once(*, links: int = LINKS_PER_PLATFORM, workers: int = DEFAULT_WORKERS,
                            if a.get("reason") not in ("blocked", "dry_run")),
                           failed[0]["detail"] if failed else "")
         items.append({
-            "key": key, "name": name, "status": status, "reason": _safe_error(reason),
+            "key": key, "name": name, "status": status,
+            # 正常平台没有失败原因；别把空串喂给 _safe_error 变成「未知错误」
+            "reason": _safe_error(reason) if reason else "",
             "checked": len(attempts), "passed": len(passed), "failed": len(failed),
             "sources": sorted({a["source"] for a in attempts}),
             "links": [a["url"] for a in attempts],  # 已脱敏，只有 scheme/host/path
