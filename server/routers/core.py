@@ -577,8 +577,11 @@ _LOGIN_REQUIRED_MSG = "下载前请先登录账号（登陆享受下载权益）
 # 改为：匿名访客按真实 IP 放行 _GUEST_FREE_DOWNLOADS 次下载，用完后 403 引导注册
 # （前端 needLogin 正则按「登录」二字识别，文案必须含该词）。权威计数落服务器
 # 磁盘 JSON（按 IP），前端 localStorage 只做体验优化（用完即拦、不发无效请求）。
-_GUEST_FREE_DOWNLOADS = 3  # 未登录访客的免费下载次数（2026-11-01 用户拍板 1→3，多给甜头换注册）
-_GUEST_EXHAUSTED_MSG = "免费下载体验已用完，注册或登录后即可继续使用下载"
+# 🔴 2026-12-18 用户定稿：游客「累计 7 次」下载体验（简单累计、不按天清零），
+# 用完统一引导注册。7 次是终身累计（同一个 IP 用过就记着），不是每天 7 次。
+# 与前端 web/app.js 的 GUEST_FREE_DL 必须保持一致。
+_GUEST_FREE_DOWNLOADS = 7
+_GUEST_EXHAUSTED_MSG = "免费下载体验已用完（共7次），注册或登录后每天可免费下载3次"
 _GUEST_STORE_LOCK = threading.Lock()
 
 

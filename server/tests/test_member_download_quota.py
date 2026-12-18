@@ -41,8 +41,13 @@ os.environ.setdefault("VDL_CLOUD_LINK", "0")
 import app as A  # noqa: E402
 import user_membership as um  # noqa: E402
 from membership import MembershipStore  # noqa: E402
+from membership import FREE_DAILY_LIMITS  # noqa: E402
 from routers import core as core_rt  # noqa: E402
 import routers.membership as member_rt  # noqa: E402
+
+# 🔴 2026-12-18：免费下载 10→3 次/日。测试从代码常量取值，改常量自动跟随，
+# 不再写死 10（否则下次调额度测试会假失败）。
+FREE_DL = FREE_DAILY_LIMITS["download"]
 
 
 # ---------------------------------------------------------------------------
@@ -146,7 +151,7 @@ def test_exhausted_gate_blocks_before_create():
         from auth_store import issue_token
         token = issue_token("u_exhausted")
         user_store = um.get_user_store("u_exhausted")
-        for _ in range(10):
+        for _ in range(FREE_DL):
             assert user_store.use_daily("download", n=1)["ok"]
         req = _StubRequest(auth=f"Bearer {token}")
         calls = _patch_engine_calls(user_store)
@@ -160,7 +165,7 @@ def test_exhausted_gate_blocks_before_create():
         assert raised is not None and raised.status_code == 402, f"应 402，实为 {raised}"
         assert "MEMBER_QUOTA" not in str(raised.detail)  # 文案给用户看，不带机器前缀
         assert calls["created"] == 0, "配额墙必须挡在 store.create 之前（不能先建任务再拒绝）"
-    print("✅ 超限 402 且发生在创建任务之前（免费 10 次/日真正生效）")
+    print(f"✅ 超限 402 且发生在创建任务之前（免费 {FREE_DL} 次/日真正生效）")
 
 
 # --------------------------------------------------------------------------- #
@@ -177,7 +182,7 @@ def test_logged_in_download_counts_to_user():
                                     quality="360")
         resp = core_rt.create_download(payload, req)
         mq = resp.get("member_quota")
-        assert mq and mq.get("used") == 1 and mq.get("remaining") == 9, f"member_quota 异常: {mq}"
+        assert mq and mq.get("used") == 1 and mq.get("remaining") == FREE_DL - 1, f"member_quota 异常: {mq}"
         # 必须落到该用户自己的 store（而不是全局匿名池）
         st = um.get_user_store("u_quota_test").quota_state("download")
         assert st["used"] == 1, f"用户 store 应 used=1，实为 {st['used']}"
@@ -243,7 +248,7 @@ def test_batch_caps_at_remaining():
         from auth_store import issue_token
         token = issue_token("u_batch_cap")
         user_store = um.get_user_store("u_batch_cap")
-        for _ in range(8):  # 已用 8 → 剩 2
+        for _ in range(FREE_DL - 2):  # 已用 FREE_DL-2 → 剩 2
             user_store.use_daily("download", n=1)
         req = _StubRequest(auth=f"Bearer {token}")
         _patch_engine_calls(user_store)
@@ -252,9 +257,9 @@ def test_batch_caps_at_remaining():
         resp = core_rt.create_batch(payload, req)
         assert resp["count"] == 2, f"剩余 2 应只创建 2 个任务，实为 {resp['count']}"
         assert resp["quota_exhausted"] is True
-        assert resp["member_quota"]["used"] == 10 and resp["member_quota"]["remaining"] == 0
+        assert resp["member_quota"]["used"] == FREE_DL and resp["member_quota"]["remaining"] == 0
         q = user_store.quota_state("download")
-        assert q["used"] == 10, f"计数应恰好到 10（不超卖），实为 {q['used']}"
+        assert q["used"] == FREE_DL, f"计数应恰好到 {FREE_DL}（不超卖），实为 {q['used']}"
     print("✅ 批量：剩余不足截断创建 + 按实际创建数计数（不超卖）")
 
 
@@ -264,7 +269,7 @@ def test_batch_zero_remaining_rejects():
         from auth_store import issue_token
         token = issue_token("u_batch_zero")
         user_store = um.get_user_store("u_batch_zero")
-        for _ in range(10):
+        for _ in range(FREE_DL):
             user_store.use_daily("download", n=1)
         req = _StubRequest(auth=f"Bearer {token}")
         calls = _patch_engine_calls(user_store)

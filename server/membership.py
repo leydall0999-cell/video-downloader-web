@@ -97,9 +97,10 @@ DAILY_QUOTA_LIMITS: dict[str, int] = {
     "share_page": 200,
     "cloud_drive": 200,         # 网盘下载（服务器中转百度直链）/ 日（会员）        # 生成网页（转在线链接）/ 日（会员）
 }
-# 免费档每日配额（2026-10-04 定稿：免费下载 10 次/日；2026-10-06 起各功能免费 3 次/日独立计）
+# 免费档每日配额（🔴 2026-12-18 用户定稿：免费下载 3 次/日，原 10 次/日下调；
+# 2026-10-06 起各功能免费 3 次/日独立计）
 FREE_DAILY_LIMITS: dict[str, int] = {
-    "download": 10,
+    "download": 3,
     "cloud_convert": 3,       # 在线转码 免费 3 次/日（独立计）
     # 🔴 2026-10-19：与桌面端 convert_audio / convert_image 同档（免费 5 次/日）
     "convert_audio": 5,       # 音乐转换 免费 5 次/日（独立计）
@@ -144,7 +145,7 @@ AI_FEATURES: list[str] = [
 #    核对「每一行的 resource 都能在业务代码里搜到拦截点」，防止再塞占位行
 #    （V1 时从 DataTool 抄了 8 行从未实现的功能，是前车之鉴）。
 FEATURE_USAGE_DEFS: list[dict[str, Any]] = [
-    {"key": "video_parse",   "name": "下载视频", "resource": "download", "unit": "次", "free_limit": 10, "member_limit": 1000, "ai_bonus": 0, "credit_cost": 0},
+    {"key": "video_parse",   "name": "下载视频", "resource": "download", "unit": "次", "free_limit": 3, "member_limit": 1000, "ai_bonus": 0, "credit_cost": 0},
     # 🔴 2026-10-06 拆池：旧「云端算力」单行拆为 3 个独立功能行（网页端没有解说功能，
     # 故无 cloud_commentary 行；桌面端 4 行齐全）。resource 与 app.py cloud_quota_gate
     # 的调用点一一对应（routers/convert.py、dewatermark.py、subtitle.py、subtitles.py）。

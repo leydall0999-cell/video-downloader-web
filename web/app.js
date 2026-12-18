@@ -775,7 +775,7 @@
   // —— 匿名免费体验计数（2026-11-01；次数与 server/routers/core.py 的 _GUEST_FREE_DOWNLOADS 保持一致）——
   // 权威计数在服务端（按 IP），这里只存「本浏览器已用过免费次数」，用途是
   // 用完之后点「下载」不再发无效请求、直接弹注册框。存不了（隐私模式）按已用完处理。
-  const GUEST_FREE_DL = 3;  // 2026-11-01 用户拍板 1→3
+  const GUEST_FREE_DL = 7;  // 🔴 2026-12-18 用户定稿：游客累计 7 次（与 server core.py 的 _GUEST_FREE_DOWNLOADS 一致）
   const guestDlUsed = () => {
     try { return parseInt(localStorage.getItem('vdl_guest_dl_used') || '0', 10) || 0; }
     catch (_e) { return GUEST_FREE_DL; }
@@ -10191,7 +10191,7 @@ document.querySelectorAll('a.dl[data-text-target]').forEach(function(a){
     if (el.amLoginActions) el.amLoginActions.hidden = !!show;
     if (el.authModalTitle) el.authModalTitle.textContent = show ? '找回密码' : (amIsRegister ? '注册新账号' : '登录账号');
     if (el.authModalHint) el.authModalHint.textContent = show
-      ? '输入注册邮箱，验证码将发送到你的邮箱。' : '首次下载免费；注册或登录后才能继续使用下载。';
+      ? '输入注册邮箱，验证码将发送到你的邮箱。' : '未注册可免费下载7次；注册后每天免费3次，其他功能需登录使用。';
     amSetStatus('');
     if (show && el.amResetIdent) {
       if (!el.amResetIdent.value && el.amIdentifier) el.amResetIdent.value = el.amIdentifier.value.trim();
