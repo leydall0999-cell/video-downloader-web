@@ -385,6 +385,8 @@
     <div id="llmUsageBox"></div>
     <p class="sub-h">写稿模型池（多家免费互备 · 被限流自动切 · 超管可查状态）</p>
     <div id="scriptPoolBox"></div>
+    <p class="sub-h">讲史大模型（各家是否免费 · 使用情况 · key 仅在服务器）</p>
+    <div id="storyModelsBox"></div>
     <p class="sub-h">三端设备分布（网页 / Mac / Windows · 授权中心设备画像）</p>
     <div id="platformSplitBox"></div>
     <p class="sub-h">三端安装与活跃（授权中心的设备记录）</p>
@@ -2076,6 +2078,7 @@
     loadInstallStats().catch(() => {});
     loadLlmUsage().catch(() => {});
     loadScriptPool().catch(() => {});
+    loadStoryModels().catch(() => {});
   }
 
   // 大模型使用（2026-12-06）：网关 usage.jsonl 按模型聚合。覆盖走网关的
@@ -2157,6 +2160,51 @@
   // 三端设备分布：网页版 / Mac / Windows 各多少台设备、多少账号、活跃。
   // ⚠️ 口径是「设备/账号数」，不是「各端用了几次功能」——授权中心用量明细里
   // 没有端字段，无法做「Mac 用了几次解说」这种交叉（用户 2026-11-20 选并列展示）。
+  // 讲史大模型（2026-12-18）：各家是否免费 + 使用情况 + 主备顺序。
+  // key 已搬到服务器网关，本机不存；接口只返回 vendor/free/note/order + 用量，无 key。
+  async function loadStoryModels() {
+    const box = $('storyModelsBox');
+    if (!box) return;
+    try {
+      const d = await api('/api/admin/story-models?days=' + _statsDays);
+      if (!d || d.ok === false) {
+        box.innerHTML = '<p class="note">讲史模型详情不可用：' + esc((d && d.error) || '未知原因') + '</p>';
+        return;
+      }
+      const models = d.models || [];
+      if (!models.length) {
+        box.innerHTML = '<p class="note">未读到讲史模型清单（服务器 story_upstreams.json 可能不存在）。</p>';
+        return;
+      }
+      const num = (n) => numFmt(n || 0);
+      const ts = (t) => t ? new Date(t * 1000).toLocaleString('zh-CN', {hour12:false}) : '—';
+      const freeChip = (f) => {
+        const s = String(f || '未知');
+        if (s.indexOf('免费') >= 0 && s.indexOf('付费') < 0)
+          return '<span class="chip">' + esc(s) + '</span>';
+        return '<span class="note">' + esc(s) + '</span>';
+      };
+      const rows = models.map((m) => {
+        const okRate = m.calls ? (m.ok / m.calls * 100).toFixed(0) + '%' : '—';
+        return '<tr><td class="real">' + esc(m.order) + '</td>'
+          + '<td>' + esc(m.model) + '<br><span class="note">' + esc(m.note || '') + '</span></td>'
+          + '<td>' + esc(m.vendor || '—') + '</td>'
+          + '<td>' + freeChip(m.free) + '</td>'
+          + '<td class="real">' + num(m.calls) + '<br><span class="note">' + esc(okRate) + '</span></td>'
+          + '<td class="real">' + num(m.prompt_tokens) + ' / ' + num(m.completion_tokens) + '</td>'
+          + '<td class="real">' + esc(ts(m.last_ts)) + '</td></tr>';
+      });
+      const cap = num(d.doubao_daily_cap);
+      box.innerHTML = table(['顺序', '模型', '厂商', '是否免费', '调用/成功', '输入/输出 token', '最近调用'], rows, '')
+        + '<p class="note">共 ' + models.length + ' 家 · 近 ' + _statsDays
+        + ' 天。豆包每日软上限 ' + cap + ' token：额度内走返利≈免费，超出后自动让位给免费模型，'
+        + '全挂才回豆包付费兜底。真实 API key 仅存服务器网关，本机与后台均不显示。'
+        + '用量来自网关统计（含桌面讲史经网关的调用），只记统计量不含正文。</p>';
+    } catch (e) {
+      box.innerHTML = '<p class="note">讲史模型详情加载失败：' + esc(e.message || e) + '</p>';
+    }
+  }
+
   async function loadPlatformSplit() {
     const box = $('platformSplitBox');
     if (!box) return;

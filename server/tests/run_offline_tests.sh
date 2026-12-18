@@ -394,6 +394,9 @@ run_one test_telemetry_auth.py
 #  （首轮故障要报/变差报/恢复自动清红条/去重/DRY 不落盘），防改坏还不自知。
 run_one test_mail_health_check.py
 
+# 讲史模型后台详情：不泄露 key / 免费标注 / 用量合并 / 主备顺序，防接口改坏泄露 key。
+run_one test_story_models.py
+
 echo ""
 echo "========================================="
 echo "  通过: $PASS   失败: $FAIL"

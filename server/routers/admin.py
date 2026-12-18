@@ -834,6 +834,80 @@ def admin_script_model_pool(request: Request = None) -> dict[str, Any]:
             "pool_file": str(pool_file)}
 
 
+@router.get("/api/admin/story-models")
+def admin_story_models(days: int = 30, request: Request = None) -> dict[str, Any]:
+    """讲史大模型详情（2026-12-18）。只读，require_admin。
+
+    数据源：
+      - 模型清单/是否免费/切换顺序 = 网关 `/opt/vdl-gateway/story_upstreams.json`
+        （真实 key 只在这台服务器，**绝不下发**，接口只挑 vendor/free/note/order/model）；
+      - 使用情况 = 网关 `/opt/vdl-gateway/usage.jsonl` 按 model 聚合（pt/ct/调用次数/最近时间）。
+    给后台「讲史模型」卡片读：一眼看出接了哪几家、是否免费、用了多少、当前主备顺序。
+    key 搬服务器后 app 本机只留网关 token，讲史调用经网关代理 → 用量自动落 usage.jsonl。
+    """
+    require_admin(request)
+    import json as _json
+    import time as _time
+    import os as _os
+    from pathlib import Path
+
+    days = max(1, min(int(days or 30), 365))
+    cutoff = _time.time() - days * 86400
+    base = Path(_os.environ.get("VDL_GATEWAY_HOME", "/opt/vdl-gateway"))
+    pool_file = base / "story_upstreams.json"
+    usage_file = Path(_os.environ.get("VDL_GATEWAY_USAGE_FILE") or str(base / "usage.jsonl"))
+
+    # 用量按 model 聚合（只统计量，无正文）
+    usage: dict[str, dict[str, Any]] = {}
+    try:
+        if usage_file.is_file():
+            for line in usage_file.read_text(encoding="utf-8").splitlines()[-20000:]:
+                try:
+                    r = _json.loads(line)
+                except Exception:  # noqa: BLE001
+                    continue
+                if float(r.get("ts") or 0) < cutoff:
+                    continue
+                m = str(r.get("model") or "(unknown)")
+                a = usage.setdefault(m, {"calls": 0, "ok": 0, "pt": 0, "ct": 0, "last_ts": 0})
+                a["calls"] += 1
+                a["ok"] += 1 if r.get("ok") else 0
+                a["pt"] += int(r.get("prompt_tokens") or 0)
+                a["ct"] += int(r.get("completion_tokens") or 0)
+                a["last_ts"] = max(a["last_ts"], int(float(r.get("ts") or 0)))
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 模型清单（vendor/free/note/role），绝不返回 api_key
+    models: list[dict[str, Any]] = []
+    cap = 1_900_000
+    try:
+        if pool_file.is_file():
+            d = _json.loads(pool_file.read_text(encoding="utf-8"))
+            cap = int(d.get("doubao_daily_cap") or cap)
+            for m, prof in sorted((d.get("models") or {}).items(),
+                                  key=lambda kv: int(kv[1].get("order", 99))):
+                u = usage.get(m, {})
+                models.append({
+                    "model": m,
+                    "role": prof.get("role", ""),
+                    "vendor": prof.get("vendor", ""),
+                    "free": prof.get("free", ""),
+                    "note": prof.get("note", ""),
+                    "order": int(prof.get("order", 99)),
+                    "calls": u.get("calls", 0), "ok": u.get("ok", 0),
+                    "prompt_tokens": u.get("pt", 0),
+                    "completion_tokens": u.get("ct", 0),
+                    "last_ts": u.get("last_ts", 0),
+                    "key_configured": len(str(prof.get("api_key") or "")) >= 12,
+                })
+    except Exception:  # noqa: BLE001 — 后台只读不该 500
+        pass
+
+    return {"ok": True, "days": days, "models": models,
+            "doubao_daily_cap": cap, "file": str(pool_file)}
+
+
 @router.get("/api/admin/audit")
 def admin_audit_log(request: Request = None, limit: int = 200) -> dict[str, Any]:
     """超级管理员：后台写操作审计。
