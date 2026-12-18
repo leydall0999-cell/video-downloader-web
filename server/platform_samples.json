@@ -300,5 +300,76 @@
     "hosts": [
       "pptv.com"
     ]
+  },
+  "huya": {
+    "name": "虎牙直播",
+    "urls": [
+      "https://www.huya.com/video/play/1002412640.html"
+    ],
+    "hosts": [
+      "huya.com"
+    ],
+    "n": 1
+  },
+  "naver": {
+    "name": "Naver TV",
+    "urls": [
+      "https://chzzk.naver.com/video/1980"
+    ],
+    "hosts": [
+      "tv.naver.com",
+      "naver.com"
+    ],
+    "n": 1
+  },
+  "curiositystream": {
+    "name": "CuriosityStream",
+    "urls": [
+      "https://curiositystream.com/series/2"
+    ],
+    "hosts": [
+      "curiositystream.com"
+    ],
+    "n": 1
+  },
+  "cbcgem": {
+    "name": "CBC Gem",
+    "urls": [
+      "https://gem.cbc.ca/media/schitts-creek/s01e01"
+    ],
+    "hosts": [
+      "gem.cbc.ca"
+    ],
+    "n": 1
+  },
+  "rai": {
+    "name": "RAI Play",
+    "urls": [
+      "https://www.raiplay.it/video/2012/09/S1E11---Tutto-cio-che-luccica-0cab3323-732e-45d6-8e86-7704acab6598.html"
+    ],
+    "hosts": [
+      "raiplay.it"
+    ],
+    "n": 1
+  },
+  "rtve": {
+    "name": "RTVE Play",
+    "urls": [
+      "https://www.rtve.es/infantil/serie/agus-lui-churros-crafts/video/gusano/7048976"
+    ],
+    "hosts": [
+      "rtve.es"
+    ],
+    "n": 1
+  },
+  "nebula": {
+    "name": "Nebula",
+    "urls": [
+      "https://nebula.tv/videos/that-time-disney-remade-beauty-and-the-beast"
+    ],
+    "hosts": [
+      "nebula.tv"
+    ],
+    "n": 1
   }
 }
