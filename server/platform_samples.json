@@ -215,11 +215,13 @@
   },
   "xinpianchang": {
     "name": "新片场",
-    "urls": [],
+    "urls": [
+      "https://www.xinpianchang.com/a13906364?from=webShare&channel=copyLink"
+    ],
     "hosts": [
       "xinpianchang.com"
     ],
-    "known_limit": "页面需登录/反爬，服务器侧无法下载网页，暂不支持"
+    "known_limit": "需登录 Cookie：服务器私有文件 .private/xinpianchang.cookie 提供登录态，过期需更新"
   },
   "funshion": {
     "name": "风行网",

@@ -201,6 +201,49 @@ def test_no_signed_play_urls_in_source():
     assert "_IMPORT_LOCK = threading.Lock()" in src
 
 
+def test_private_cookie_only_for_allowlisted_hosts(monkeypatch):
+    """登录态 Cookie 只给白名单 host 读私有文件，且绝不进报告/错误文本。"""
+    import tempfile
+    # 用 tempfile 而非 pytest tmp_path（后者在受限沙盒下建目录会报错）
+    priv = Path(tempfile.mkdtemp(prefix="vdl_xpc_cookie_"))
+    (priv / "xinpianchang.cookie").write_text("Authorization=SECRET_TOKEN; _ward=ABC; other=1",
+                                             encoding="utf-8")
+    monkeypatch.setattr(mod, "_PRIVATE_COOKIE_DIR", priv)
+    mod._cookie_cache.clear()
+
+    # 新片场（含 www 子域）读到 Cookie
+    assert "SECRET_TOKEN" in mod._probe_cookie_for_host("www.xinpianchang.com")
+    assert "SECRET_TOKEN" in mod._probe_cookie_for_host("xinpianchang.com")
+    # 其他平台一律空串，绝不误喂登录态
+    assert mod._probe_cookie_for_host("www.bilibili.com") == ""
+    assert mod._probe_cookie_for_host("evil-xinpianchang.com.attacker.net") == ""
+    assert mod._probe_cookie_for_host("") == ""
+
+    # 文件缺失时静默返回空串，不抛异常（行为回退到改动前）
+    (priv / "xinpianchang.cookie").unlink()
+    mod._cookie_cache.clear()
+    assert mod._probe_cookie_for_host("www.xinpianchang.com") == ""
+    mod._cookie_cache.clear()
+
+
+def test_probe_passes_cookie_from_private_file(tmp_path, monkeypatch):
+    """_probe_once 要把读到的私有 Cookie 传给 probe，其余平台仍传空串。"""
+    src = (SERVER_DIR / "platform_download_probe.py").read_text(encoding="utf-8")
+    assert "cookie = _probe_cookie_for_host(page_host)" in src
+    assert "downloader.probe(url, cookie, \"\")" in src
+    # Cookie 原文不得出现在落盘/展示路径里：落盘/展示链接都经 sanitize_url 脱敏，
+    # 报告只带 "url"（clean）与 "probe_url"（仅小红书多一个内容令牌，非 Cookie）。
+    assert "probe_url = sanitize_url(raw, keep_xhs_share_token=True) or clean" in src
+    assert '"url": cand["url"], "source": cand["source"]' in src
+
+
+def test_xinpianchang_sample_has_probe_url():
+    samples = json.loads((SERVER_DIR / "platform_samples.json").read_text(encoding="utf-8"))
+    xpc = samples["xinpianchang"]
+    assert xpc["urls"], "新片场样本必须有可探测链接（Cookie 已上服务器）"
+    assert any("xinpianchang.com" in u for u in xpc["urls"])
+
+
 def test_admin_endpoint_and_page_wired():
     admin = (SERVER_DIR / "routers" / "admin.py").read_text(encoding="utf-8")
     page = (ROOT / "web" / "admin" / "index.html").read_text(encoding="utf-8")

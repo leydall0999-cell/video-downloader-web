@@ -95,6 +95,44 @@ _SAFE_TYPE_VALUES = frozenset({"0", "1", "2"})
 _XHS_SHARE_HOSTS = frozenset({"xiaohongshu.com", "www.xiaohongshu.com"})
 _XHS_SHARE_QUERY_KEYS = frozenset({"xsec_token"})
 
+# ── 强登录态平台的巡检 Cookie（私有文件，绝不进报告/历史/后台）──────────────
+# 新片场有字节 WAF：不带有效登录 Cookie 时网页层恒 403，巡检会误报平台坏。
+# 这里只给明确列出的 host 读一份私有 Cookie（运维单独落盘、权限 600），
+# 仅喂给下载器解析用；Cookie 原文不进 sanitize_url / 落盘 JSON / 错误文本。
+# 未配置文件或读失败 ⇒ 返回空串，行为与改动前完全一致（该平台照旧判 blocked）。
+_PRIVATE_COOKIE_DIR = Path(os.environ.get("VDL_PROBE_COOKIE_DIR") or "/opt/vdl-worker/.private")
+_COOKIE_HOSTS: dict[str, str] = {
+    # host 后缀 → 私有文件名（文件内存的是可直接放进 Cookie 请求头的字符串）
+    "xinpianchang.com": "xinpianchang.cookie",
+}
+_cookie_cache: dict[str, str] = {}
+
+
+def _probe_cookie_for_host(host: str) -> str:
+    """只给白名单 host 读私有登录 Cookie；其余平台一律返回空串。
+
+    读取结果做进程内缓存（巡检一轮多链接不重复读盘），失败不抛异常、不记原文。
+    """
+    host = (host or "").lower().strip()
+    filename = ""
+    for suffix, fn in _COOKIE_HOSTS.items():
+        if host == suffix or host.endswith("." + suffix):
+            filename = fn
+            break
+    if not filename:
+        return ""
+    if filename in _cookie_cache:
+        return _cookie_cache[filename]
+    out = ""
+    try:
+        p = _PRIVATE_COOKIE_DIR / filename
+        if p.is_file():
+            out = p.read_text(encoding="utf-8").strip()
+    except Exception:  # noqa: BLE001 — Cookie 读取失败不能拖垮巡检
+        out = ""
+    _cookie_cache[filename] = out
+    return out
+
 _BLOCK_MARKERS = (
     "会员", "vip", "付费", "登录", "登陆", "cookie", "地区", "版权", "私密", "私有",
     "不可播放", "已删除", "已下架", "不存在", "失效", "粉丝可见", "年龄限制",
@@ -354,7 +392,10 @@ def _fetch_bytes(url: str, headers: dict, proxy: str, timeout: int, max_bytes: i
 def _probe_once(url: str, timeout: int) -> tuple[bool, str]:
     try:
         downloader = _import_module("downloader")  # 线上 venv 已具备 yt-dlp
-        info = downloader.probe(url, "", "")
+        page_host = urllib.parse.urlparse(url).hostname or ""
+        # 仅强登录态平台读私有 Cookie；原文既不落盘也不进错误文本。
+        cookie = _probe_cookie_for_host(page_host)
+        info = downloader.probe(url, cookie, "")
         target = _pick_media_target(info)
         if not target:
             return False, "no_media_url：解析成功但没有可拉取的媒体地址"
