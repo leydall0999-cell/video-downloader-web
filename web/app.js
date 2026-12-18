@@ -6258,8 +6258,12 @@
       form.append('voice', voice);
       form.append('text', '你好，我是视频解说员。我将为你解说这段视频。');
       // request 不能直接拿 blob，但 /api/commentary/voice-preview 返回 mp3 二进制；
-      // 这里直接用 fetch 处理，方便放 audio 播放
-      const resp = await fetch('/api/commentary/voice-preview', { method: 'POST', body: form });
+      // 这里直接用 fetch 处理，方便放 audio 播放。
+      // 🔴 2026-12-18：必须带 Authorization——/api/commentary/* 全方法走登录门禁，
+      // 裸 fetch 会被自家门禁回 401「解说功能需要登录后使用」（已登录用户照样被拦）。
+      const resp = await fetch('/api/commentary/voice-preview', {
+        method: 'POST', body: form, headers: authBearerHeaders(),
+      });
       if (!resp.ok) {
         const errData = await resp.json().catch(() => ({}));
         throw new Error(errData.detail || errData.error || '生成失败');
@@ -6309,7 +6313,7 @@
       form.append('voice', el.comScriptVoice.value);
       form.append('max_segments', '3');
       const resp = await fetch(`/api/commentary/preview/${currentScriptJobId}`, {
-        method: 'POST', body: form,
+        method: 'POST', body: form, headers: authBearerHeaders(),
       });
       if (!resp.ok) {
         const errData = await resp.json().catch(() => ({}));
@@ -6386,7 +6390,8 @@
       // 构造 Blob URL 并触发 <a download> 让浏览器完成保存。
       aEl.textContent = '保存中…';
       try {
-        const resp = await fetch(`/api/commentary/file/${encodeURIComponent(cid)}`);
+        const resp = await fetch(`/api/commentary/file/${encodeURIComponent(cid)}`,
+                                 { headers: authBearerHeaders() });
         if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).detail || `HTTP ${resp.status}`);
         const blob = await resp.blob();
         const url = URL.createObjectURL(blob);
