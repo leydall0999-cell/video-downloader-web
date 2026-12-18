@@ -409,6 +409,11 @@ run_one test_commentary_fetch_auth.py
 # 成片保存调用必须带 token（2026-12-18 复发两次：漏传→401→保存后看不到文件）
 run_one test_commentary_save_token.py
 
+# ── 2026-12-19 补齐漏登记守卫（逐个实测通过后补挂）──────────────────────────
+run_pytest_root test_installer_meta.py            # 下载页体积/版本自动跟随
+run_pytest_root test_platform_autorepair_logic.py # 自动修复层纯逻辑（判定/派单/根因）
+run_pytest_root test_tudou_youku_migration.py     # 土豆同 ID 迁优酷 + _youku_dispatch
+
 echo ""
 echo "========================================="
 echo "  通过: $PASS   失败: $FAIL"

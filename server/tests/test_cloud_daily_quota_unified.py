@@ -34,13 +34,15 @@ os.environ.setdefault("VDL_DATA_DIR", "/tmp/vdl_test_daily_quota_unified")
 import membership as M  # noqa: E402
 
 
-# 假云端响应：把下载压到 3、转码压到 7、字幕提取压到 0、其余保持常量；mode=on 不归零。
+# 假云端响应：把下载压到 1、转码压到 7、字幕提取压到 0、其余保持常量；mode=on 不归零。
+# 注意：下载常量 2026-12-18 已按定稿改为 3（b249a1d），云端假值必须与常量不同（用 1），
+# 否则「采纳覆盖」与「离线回退」两条断言都失去区分力。
 # 注意：只挑网页版常量里真实存在的键（download / cloud_convert / cloud_subtitle）。
 # cloud_commentary 是桌面端专属资源，网页端常量没有它，覆盖会被白名单过滤掉。
 _FAKE_FREE_QUOTA = {
     "mode": "on",
     "daily_free_limits": {
-        "download": 3,
+        "download": 1,
         "cloud_convert": 7,
         "cloud_subtitle": 0,
     },
@@ -107,7 +109,7 @@ def test_web_reads_cloud_daily_free_limits():
             (os.environ.pop(k) if v is None else os.environ.__setitem__(k, v))
 
     # 云端覆盖的键 → 生效值必须等于云端值
-    check("下载采纳云端值 3（常量本是 10）", free.get("download") == 3, f"download={free.get('download')}")
+    check("下载采纳云端值 1（常量本是 3）", free.get("download") == 1, f"download={free.get('download')}")
     check("转码采纳云端值 7（常量本是 3）", free.get("cloud_convert") == 7, f"cloud_convert={free.get('cloud_convert')}")
     check("字幕提取采纳云端值 0（常量本是 3）", free.get("cloud_subtitle") == 0, f"cloud_subtitle={free.get('cloud_subtitle')}")
     # 云端未覆盖的键 → 落回常量（cloud_concat 常量 3）
@@ -130,7 +132,7 @@ def test_offline_switch_disables_cloud():
         for k, v in saved.items():
             (os.environ.pop(k) if v is None else os.environ.__setitem__(k, v))
 
-    check("离线：下载回退常量 10（不得是云端 3）", free.get("download") == 10, f"download={free.get('download')}")
+    check("离线：下载回退常量 3（不得是云端 1）", free.get("download") == 3, f"download={free.get('download')}")
     check("离线：转码回退常量 3（不得是云端 7）", free.get("cloud_convert") == 3, f"cloud_convert={free.get('cloud_convert')}")
     check("离线：字幕提取回退常量 3（不得是云端 0）", free.get("cloud_subtitle") == 3, f"cloud_subtitle={free.get('cloud_subtitle')}")
 
@@ -149,7 +151,7 @@ def test_cloud_missing_field_falls_back_to_constant():
         for k, v in saved.items():
             (os.environ.pop(k) if v is None else os.environ.__setitem__(k, v))
 
-    check("旧版云端（无 daily_free_limits）→ 下载回退常量 10", free.get("download") == 10, f"download={free.get('download')}")
+    check("旧版云端（无 daily_free_limits）→ 下载回退常量 3", free.get("download") == 3, f"download={free.get('download')}")
     check("旧版云端 → 转码回退常量 3", free.get("cloud_convert") == 3, f"cloud_convert={free.get('cloud_convert')}")
 
 
