@@ -521,6 +521,11 @@
     authModalClose: $('authModalClose'),
     amIdentifier: $('amIdentifier'), amPassword: $('amPassword'), amIdentLabel: $('amIdentLabel'),
     amSubmit: $('amSubmit'), amSwitch: $('amSwitch'), amStatus: $('amStatus'),
+    // 登录弹窗 · 忘记密码（2026-12-18 用户要求补入口；复用 /api/auth/reset-code + reset）
+    amLoginForm: $('amLoginForm'), amLoginActions: $('amLoginActions'), amForgotBtn: $('amForgotBtn'),
+    amResetBox: $('amResetBox'), amResetIdent: $('amResetIdent'), amResetCode: $('amResetCode'),
+    amResetPw: $('amResetPw'), amResetSendBtn: $('amResetSendBtn'),
+    amResetSubmit: $('amResetSubmit'), amResetBack: $('amResetBack'),
     // —— 个人中心 · 账号安全（改密 / 忘记密码 / 注销）——
     pfCurPw: $('pfCurPw'), pfNewPw: $('pfNewPw'), pfChangePwBtn: $('pfChangePwBtn'),
     pfChangePwForm: $('pfChangePwForm'), pfChangePwToggle: $('pfChangePwToggle'), pfChangePwCancel: $('pfChangePwCancel'),
@@ -10120,6 +10125,8 @@ document.querySelectorAll('a.dl[data-text-target]').forEach(function(a){
     }
     if (el.authModalHint && hint) el.authModalHint.textContent = hint;
     if (el.amStatus) el.amStatus.textContent = '';
+    // 每次打开都从登录态开始（防上次停在「找回密码」页）
+    try { amShowReset(false); } catch (_e) { /* 首帧未初始化，忽略 */ }
     try { el.authModal.showModal(); } catch (_e) { /* 已打开 */ }
     renderAuthHeader();
   };
@@ -10170,6 +10177,77 @@ document.querySelectorAll('a.dl[data-text-target]').forEach(function(a){
       el.amIdentifier.type = amIsRegister ? 'email' : 'text';
     }
     amSetStatus('');
+  });
+
+  // —— 登录弹窗 · 忘记密码（2026-12-18）——
+  // 后端 /api/auth/reset-code + /api/auth/reset 早已存在（个人中心在用），这里只在弹窗补入口。
+  // 🔴 邮件通道：线上 /root/.video-downloader/smtp.json 已配，验证码真发邮箱；dev 模式仅本机回传，
+  //    公网不会回传验证码（auth.py 按调用方地址卡死），所以网页版必须走 smtp，不能靠回显。
+  let amResetCountdown = 0;
+  const amShowReset = (show) => {
+    if (!el.amResetBox) return;
+    el.amResetBox.hidden = !show;
+    if (el.amLoginForm) el.amLoginForm.hidden = !!show;
+    if (el.amLoginActions) el.amLoginActions.hidden = !!show;
+    if (el.authModalTitle) el.authModalTitle.textContent = show ? '找回密码' : (amIsRegister ? '注册新账号' : '登录账号');
+    if (el.authModalHint) el.authModalHint.textContent = show
+      ? '输入注册邮箱，验证码将发送到你的邮箱。' : '首次下载免费；注册或登录后才能继续使用下载。';
+    amSetStatus('');
+    if (show && el.amResetIdent) {
+      if (!el.amResetIdent.value && el.amIdentifier) el.amResetIdent.value = el.amIdentifier.value.trim();
+      try { el.amResetIdent.focus(); } catch (_e) { /* ignore */ }
+    }
+  };
+  if (el.amForgotBtn) el.amForgotBtn.addEventListener('click', () => amShowReset(true));
+  if (el.amResetBack) el.amResetBack.addEventListener('click', () => amShowReset(false));
+  const amResetStatus = (t) => { if (el.amStatus) el.amStatus.textContent = t || ''; };
+  const amStartResetCountdown = () => {
+    amResetCountdown = 60;
+    if (!el.amResetSendBtn) return;
+    el.amResetSendBtn.disabled = true;
+    const timer = setInterval(() => {
+      amResetCountdown -= 1;
+      if (amResetCountdown <= 0) {
+        clearInterval(timer);
+        el.amResetSendBtn.disabled = false;
+        el.amResetSendBtn.textContent = '发送验证码';
+      } else {
+        el.amResetSendBtn.textContent = `重发(${amResetCountdown}s)`;
+      }
+    }, 1000);
+  };
+  if (el.amResetSendBtn) el.amResetSendBtn.addEventListener('click', async () => {
+    const ident = (el.amResetIdent && el.amResetIdent.value || '').trim();
+    if (!ident) { amResetStatus('请输入注册时使用的邮箱'); return; }
+    if (!_EMAIL_OK_RE.test(ident)) { amResetStatus('请填写有效邮箱（QQ / Gmail / 163 等）'); return; }
+    amResetStatus('验证码发送中…');
+    try {
+      const data = await request('/api/auth/reset-code', {
+        method: 'POST', body: JSON.stringify({ identifier: ident }),
+      });
+      if (data.ok) { amResetStatus('验证码已发送，请查收邮箱（5 分钟内有效）'); amStartResetCountdown(); }
+      else amResetStatus(data.error || '发送失败');
+    } catch (e) { amResetStatus('请求失败：' + (e && e.message || e)); }
+  });
+  if (el.amResetSubmit) el.amResetSubmit.addEventListener('click', async () => {
+    const ident = (el.amResetIdent && el.amResetIdent.value || '').trim();
+    const code = (el.amResetCode && el.amResetCode.value || '').trim();
+    const pw = (el.amResetPw && el.amResetPw.value) || '';
+    if (!ident || !code || !pw) { amResetStatus('请填写邮箱、验证码和新密码'); return; }
+    if (pw.length < 6) { amResetStatus('新密码至少 6 位'); return; }
+    amResetStatus('重置中…');
+    try {
+      const data = await request('/api/auth/reset', {
+        method: 'POST', body: JSON.stringify({ identifier: ident, code, password: pw }),
+      });
+      if (data.ok) {
+        amShowReset(false);
+        amSetStatus('密码已重置，请用新密码登录');
+        if (el.amPassword) el.amPassword.value = '';
+        localStorage.removeItem('vdl_auth_token');   // 旧 token 可能已失效，强制重新登录
+        renderAuthHeader();
+      } else amResetStatus(data.error || '重置失败');
+    } catch (e) { amResetStatus('请求失败：' + (e && e.message || e)); }
   });
   el.authModalClose.addEventListener('click', closeAuthModal);
   if (el.authHeaderBtn) {

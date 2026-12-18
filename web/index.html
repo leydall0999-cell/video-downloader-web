@@ -2198,7 +2198,7 @@
       <button type="button" class="modal-close" id="authModalClose" aria-label="关闭">✕</button>
     </div>
     <p class="modal-sub" id="authModalHint">首次下载免费；注册或登录后才能继续使用下载。</p>
-    <div class="uc-form">
+    <div class="uc-form" id="amLoginForm">
       <label class="uc-field">
         <span class="uc-label" id="amIdentLabel">邮箱</span>
         <input type="text" id="amIdentifier" placeholder="邮箱（支持 QQ/163/谷歌邮箱）" autocomplete="username" />
@@ -2208,11 +2208,35 @@
         <input type="password" id="amPassword" placeholder="至少 6 位" autocomplete="current-password" />
       </label>
     </div>
-    <div class="uc-bulk-actions">
+    <div class="uc-bulk-actions" id="amLoginActions">
       <button type="button" class="btn btn-primary" id="amSubmit">登录</button>
       <button type="button" class="btn btn-ghost" id="amSwitch">没有账号？注册</button>
+      <button type="button" class="btn btn-ghost" id="amForgotBtn">忘记密码？</button>
     </div>
     <p class="sub-msg" id="amStatus" aria-live="polite"></p>
+    <!-- 忘记密码：邮箱验证码重置（未登录也可用；复用 /api/auth/reset-code 与 /api/auth/reset） -->
+    <div class="pf-sec-form" id="amResetBox" hidden>
+      <p class="modal-sub">输入注册邮箱获取验证码，验证后设置新密码。无需登录。</p>
+      <label class="pf-field">
+        <span class="pf-field-label">注册邮箱（QQ / Gmail / 163 等）</span>
+        <input type="text" id="amResetIdent" autocomplete="username" />
+      </label>
+      <label class="pf-field">
+        <span class="pf-field-label">邮箱验证码（6 位，5 分钟内有效）</span>
+        <input type="text" id="amResetCode" placeholder="6 位验证码" autocomplete="one-time-code" />
+      </label>
+      <label class="pf-field">
+        <span class="pf-field-label">新密码（至少 6 位）</span>
+        <input type="password" id="amResetPw" autocomplete="new-password" />
+      </label>
+      <div class="pf-sec-form-actions">
+        <button type="button" class="btn btn-ghost" id="amResetSendBtn">发送验证码</button>
+      </div>
+      <div class="pf-sec-form-actions">
+        <button type="button" class="btn btn-ghost" id="amResetBack">返回登录</button>
+        <button type="button" class="btn btn-primary" id="amResetSubmit">重置密码</button>
+      </div>
+    </div>
   </div>
 </dialog>
 

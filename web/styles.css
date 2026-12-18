@@ -1017,6 +1017,10 @@ textarea::placeholder { color: #b8c2d2; opacity: 1; }
 /* 登录弹窗定宽 400px：此前 dialog 本体宽 560px、而内部卡片带内联 max-width:400px，
    两者不一致会在右侧固定留白 160px（观感「右边空太多」）。改由弹窗本体定宽、卡片撑满。 */
 #authModal { width: min(400px, 100% - 2rem); max-width: 400px; }
+/* 登录弹窗内的「忘记密码」重置子面板：切换登录/重置两态时隐藏态必须赢过 display:flex/grid */
+#authModal [hidden] { display: none !important; }
+#authModal .pf-sec-form { margin-top: .4rem; }
+#authModal .pf-sec-form .modal-sub { margin: 0 0 .2rem; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .modal-head h2 { font-size: 1.05rem; font-weight: 700; }
 .modal-close {
