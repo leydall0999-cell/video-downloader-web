@@ -166,9 +166,10 @@ def test_sample_links_verified_by_real_fetch():
     # 插件已下发服务器并实测 206 拉流 ⇒ 样本入库、不再是 known_limit。
     assert samples["haokan"]["urls"]
     assert "known_limit" not in samples["haokan"]
-    # 百视TV：网页端仅试看片段，永远下载不到完整视频，保持空样本 + known_limit。
-    assert samples["bestv"]["urls"] == []
-    assert samples["bestv"].get("known_limit")
+    # 百视TV：网页端游客只有 9s 试看，带登录 Cookie 后 /api/source/video 返回正片
+    # （wasm decrypt 出 prime.m3u8，实测时长 5708s）⇒ 样本入库、不再标 known_limit。
+    assert samples["bestv"]["urls"]
+    assert "known_limit" not in samples["bestv"]
     # PPTV：用户给的 .swf 是 Flash 播放器壳，yt-dlp 用 generic 当普通文件下载，
     # 是假阳性。禁止把 .swf 当可播样本入库。
     assert all(not u.lower().endswith(".swf")
@@ -209,21 +210,28 @@ def test_private_cookie_only_for_allowlisted_hosts(monkeypatch):
     priv = Path(tempfile.mkdtemp(prefix="vdl_xpc_cookie_"))
     (priv / "xinpianchang.cookie").write_text("Authorization=SECRET_TOKEN; _ward=ABC; other=1",
                                              encoding="utf-8")
+    (priv / "bestv.cookie").write_text("userID=123; clientID=BV_SECRET", encoding="utf-8")
     monkeypatch.setattr(mod, "_PRIVATE_COOKIE_DIR", priv)
     mod._cookie_cache.clear()
 
     # 新片场（含 www 子域）读到 Cookie
     assert "SECRET_TOKEN" in mod._probe_cookie_for_host("www.xinpianchang.com")
     assert "SECRET_TOKEN" in mod._probe_cookie_for_host("xinpianchang.com")
+    # 百视TV 登录 Cookie（正片需登录）
+    assert "BV_SECRET" in mod._probe_cookie_for_host("www.bestv.com.cn")
+    assert "BV_SECRET" in mod._probe_cookie_for_host("bestv.com.cn")
     # 其他平台一律空串，绝不误喂登录态
     assert mod._probe_cookie_for_host("www.bilibili.com") == ""
     assert mod._probe_cookie_for_host("evil-xinpianchang.com.attacker.net") == ""
+    assert mod._probe_cookie_for_host("bestv.com.cn.attacker.net") == ""
     assert mod._probe_cookie_for_host("") == ""
 
     # 文件缺失时静默返回空串，不抛异常（行为回退到改动前）
     (priv / "xinpianchang.cookie").unlink()
+    (priv / "bestv.cookie").unlink()
     mod._cookie_cache.clear()
     assert mod._probe_cookie_for_host("www.xinpianchang.com") == ""
+    assert mod._probe_cookie_for_host("www.bestv.com.cn") == ""
     mod._cookie_cache.clear()
 
 
@@ -266,6 +274,19 @@ def test_haokan_and_pomo_samples_land():
     pm = samples["pomo"]
     assert pm["urls"] and any("pomo.mom" in u for u in pm["urls"])
     assert "gid=" in pm["urls"][0]
+
+
+def test_bestv_sample_and_cookie_wiring():
+    """百视TV：登录 Cookie 走全量接口拿正片；样本必须入库、不再标试看限制。"""
+    samples = json.loads((SERVER_DIR / "platform_samples.json").read_text(encoding="utf-8"))
+    bv = samples["bestv"]
+    assert bv["urls"] and any("bestv.com.cn/web/play/" in u for u in bv["urls"])
+    assert "known_limit" not in bv
+    src = (SERVER_DIR / "downloader.py").read_text(encoding="utf-8")
+    assert "_call_vps_worker(\"bestv\", url, cookie=cookie)" in src
+    assert "return _bestv_info(url, cookie=cookie)" in src
+    # 工作区/错误文本脱敏：_call_vps_worker 异常消息替换 cookie/token
+    assert "s = s.replace(_sec, \"***\")" in src
 
 
 def test_pptv_sample_uses_show_page_and_dispatches_worker():

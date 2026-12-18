@@ -608,9 +608,9 @@ def do_resolve(platform, url, cookie=""):
         # chromium 并返回干净错误，避免请求堆积在 _resolve_lock 后饿死后续请求。
         ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
-            # 仅接受 cookie 参数的平台透传（finder 微信视频号 / migu 咪咕 / pptv）；
+            # 仅接受 cookie 参数的平台透传（finder 微信视频号 / migu 咪咕 / pptv / bestv）；
             # 其余 resolver 无 cookie 参数，避免 TypeError。
-            if platform in ("finder", "migu", "pptv") and cookie:
+            if platform in ("finder", "migu", "pptv", "bestv") and cookie:
                 fut = ex.submit(resolver, url, cookie=cookie)
             else:
                 fut = ex.submit(resolver, url)

@@ -110,6 +110,8 @@ _PRIVATE_COOKIE_DIR = Path(os.environ.get("VDL_PROBE_COOKIE_DIR") or "/opt/vdl-w
 _COOKIE_HOSTS: dict[str, str] = {
     # host 后缀 → 私有文件名（文件内存的是可直接放进 Cookie 请求头的字符串）
     "xinpianchang.com": "xinpianchang.cookie",
+    # 百视TV：网页端游客只有 9s 试看，登录后 /api/source/video 才给正片
+    "bestv.com.cn": "bestv.cookie",
 }
 _cookie_cache: dict[str, str] = {}
 

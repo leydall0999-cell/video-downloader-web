@@ -2400,12 +2400,21 @@ def _call_vps_worker(platform: str, url: str, cookie: str = "") -> dict[str, Any
         except Exception:
             pass
         # 非业务错误的网络/代理/超时异常：给运维侧明确提示
+        # 异常文本可能带 endpoint 查询串（token / cookie / url 编码 cookie），先脱敏
+        def _scrub(s: str) -> str:
+            s = _clean_message(s)
+            for _sec in (cookie, token,
+                         urllib.parse.quote(cookie, safe="") if cookie else "",
+                         urllib.parse.quote(token, safe="") if token else ""):
+                if _sec and len(_sec) >= 4:
+                    s = s.replace(_sec, "***")
+            return s
         if status == 407:
             raise ResolveError(
                 "视频解析服务代理异常",
-                f"本地请求被外部代理拦截（HTTP 407），请检查 Railway 环境变量 http_proxy/https_proxy 是否误伤内网地址。原始响应：{body[:120]}",
+                f"本地请求被外部代理拦截（HTTP 407），请检查 Railway 环境变量 http_proxy/https_proxy 是否误伤内网地址。原始响应：{_scrub(body)[:120]}",
             ) from e
-        raise ResolveError("视频解析服务不可达", f"{_clean_message(str(e))}") from e
+        raise ResolveError("视频解析服务不可达", _scrub(str(e))) from e
     if not data.get("ok"):
         raise ResolveError("视频解析失败", data.get("error") or "未知错误")
     # 成功结果写入短时缓存（供「解析 → 立即下载」复用，避免二次 Playwright）
@@ -2730,9 +2739,10 @@ def _funshion_info(url: str) -> dict[str, Any]:
 # 百视TV（bestv.com.cn）：web 端播放地址由 wasm 函数 window.makepreviewquery(vid)
 # 生成签名参数 s，再请求 /api/source/preview.m3u8?s={s} 返回 HLS 流；纯 requests 无法
 # 复现 wasm 签名，走 VPS Playwright worker 调该函数拿 m3u8 直链。
-def _bestv_info(url: str) -> dict[str, Any]:
-    """调 VPS worker 拿百视TV HLS 流（preview.m3u8），构造成 yt-dlp 兼容的 info dict。"""
-    data = _call_vps_worker("bestv", url)
+def _bestv_info(url: str, cookie: str = "") -> dict[str, Any]:
+    """调 VPS worker 拿百视TV HLS 流。带登录 Cookie 时 worker 走 /api/source/video
+    全量接口并 wasm 解密拿正片 m3u8；无 Cookie 只回 preview 试看片段（9s，worker 已拦）。"""
+    data = _call_vps_worker("bestv", url, cookie=cookie)
     video_url = data.get("video_url") or ""
     return {
         "id": data.get("video_id") or "",
@@ -5016,9 +5026,10 @@ def probe(url: str, cookie: str = "", proxy: str = "") -> dict[str, Any]:
     # 风行网：播放地址需 pm.funshion.com 接口签名，走 VPS Playwright 解析
     if "fun.tv" in (host or ""):
         return _funshion_info(url)
-    # 百视TV：web 端播放地址需 wasm 签名（makepreviewquery），走 VPS Playwright 解析
+    # 百视TV：web 端播放地址需 wasm 签名（makepreviewquery），走 VPS Playwright 解析；
+    # 有登录 Cookie 时走全量接口拿正片，否则只有 9s 试看
     if "bestv.com.cn" in (host or ""):
-        return _bestv_info(url)
+        return _bestv_info(url, cookie=cookie)
     # 金牌影院（nmwchxx.com 及换过的同族域名）：自签 API（SHA1(MD5)）拿 m3u8
     if _is_nmw_host(host):
         return _nmw_info(url, proxy=effective_proxy)
@@ -6410,8 +6421,8 @@ def _run_once(task: DownloadTask, store: TaskStore, quality_key: str, cookie: st
                 # 风行：播放地址需接口签名，VPS Playwright 解析
                 info = _funshion_info(task.url)
             elif "bestv.com.cn" in (_task_host or ""):
-                # 百视TV：wasm 签名，VPS Playwright 解析出 m3u8 直链
-                info = _bestv_info(task.url)
+                # 百视TV：wasm 签名，VPS Playwright 解析出 m3u8 直链（登录 Cookie 给正片）
+                info = _bestv_info(task.url, cookie=cookie)
             elif _is_nmw_host(_task_host):
                 # 金牌影院：自签 API（SHA1(MD5)）拿多清晰度 m3u8
                 info = _nmw_info(task.url, proxy=effective_proxy)

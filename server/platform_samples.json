@@ -198,11 +198,13 @@
   },
   "bestv": {
     "name": "百视TV",
-    "urls": [],
+    "urls": [
+      "https://www.bestv.com.cn/web/play/3120972"
+    ],
     "hosts": [
       "bestv.com.cn"
     ],
-    "known_limit": "网页端仅提供约 9 秒试看片段，完整版需 APP/登录，服务器侧无法解析完整视频"
+    "n": 1
   },
   "hongguo": {
     "name": "红果短剧",
