@@ -1,0 +1,58 @@
+{
+  "youtube": [
+    "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+    "https://www.youtube.com/watch?v=oHg5SJYRHA0",
+    "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+  ],
+  "vimeo": [
+    "https://vimeo.com/906834164",
+    "https://player.vimeo.com/video/76979871"
+  ],
+  "dailymotion": [
+    "https://www.dailymotion.com/video/x8j5y9z"
+  ],
+  "soundcloud": [
+    "https://soundcloud.com/monstercat/aero-chord-surface"
+  ],
+  "haokan": [
+    "https://haokan.baidu.com/v?vid=16425213539135468586",
+    "https://haokan.baidu.com/v?vid=5024566330713858969"
+  ],
+  "weibo": [
+    "https://weibo.com/7827771738/N4xlMvjhI"
+  ],
+  "zhihu": [
+    "https://www.zhihu.com/zvideo/1342930761977176064"
+  ],
+  "huajiao": [
+    "http://www.huajiao.com/l/38941232"
+  ],
+  "ted": [
+    "https://www.ted.com/talks/brene_brown_the_power_of_vulnerability",
+    "https://www.ted.com/talks/sir_ken_robinson_how_to_find_your_element"
+  ],
+  "bbc": [
+    "http://www.bbc.co.uk/programmes/articles/3jNQLTMrPlYGTBn0WV6M2MS/not-your-typical-role-model-ada-lovelace-the-19th-century-programmer"
+  ],
+  "rtve": [
+    "https://www.rtve.es/television/20091103/video-inedito-del-8o-programa/299020.shtml"
+  ],
+  "netease": [
+    "http://music.163.com/#/djradio?id=42"
+  ],
+  "nicovideo": [
+    "https://www.nicovideo.jp/watch/sm9"
+  ],
+  "linkedin": [
+    "https://www.linkedin.com/learning/programming-foundations-fundamentals/welcome?autoplay=true"
+  ],
+  "viu": [
+    "https://www.viu.com/en/listing/playlist-22461380"
+  ],
+  "pearvideo": [
+    "http://www.pearvideo.com/video_1076290"
+  ],
+  "bilibili": [
+    "https://www.bilibili.com/video/BV1GJ411x7h7"
+  ]
+}

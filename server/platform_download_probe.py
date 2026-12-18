@@ -307,6 +307,23 @@ def _fetch_bytes(url: str, headers: dict, proxy: str, timeout: int, max_bytes: i
         return True, "HTTP %d · %d bytes" % (status, len(body))
 
     try:
+        # 部分平台（如乐视）把 m3u8 内联成 data:application/vnd.apple.mpegurl;base64,...
+        # 直接喂给 urlopen 会 int() 报错。解码后走同一套「跟到第一个分片」逻辑。
+        if str(url).lower().startswith("data:"):
+            import base64
+            head, _, payload = str(url).partition(",")
+            if ";base64" in head.lower():
+                body = base64.b64decode(payload)
+            else:
+                body = urllib.parse.unquote_to_bytes(payload)
+            text = body.decode("utf-8", "ignore")
+            lines = [x.strip() for x in text.splitlines()]
+            variants = [x for x in lines if x and not x.startswith("#")]
+            if not variants:
+                return False, "data URI m3u8 里没有可下载分片"
+            # 内联 m3u8 的分片通常仍是绝对 URL；相对则沿用原视频页 host 无法解析，
+            # 交给 _get 按绝对 URL 处理（Relative 会由 urljoin 以空 base 保留）。
+            return _get(variants[0], {k: v for k, v in hs.items() if k != "Range"}, 1)
         return _get(url)
     except urllib.error.HTTPError as e:
         return False, "HTTP %d" % int(e.code)

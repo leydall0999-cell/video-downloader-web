@@ -2,7 +2,9 @@
   "_comment": "平台巡检样本库。urls=固定样本（需真实可播，已逐条实测通过）；discoverer=从公开 API 自动取当前真实视频（推荐，免维护）；n=每个平台巡检取几条样本（缺省 3）；known_limit=已知限制（服务器侧永远解析不了，巡检标 limited 而不是 broken，不触发自动修复、不进待办）。urls 为空=待采集，巡检显示 no_sample。样本须真实可播，禁止占位/臆造链接。",
   "bilibili": {
     "name": "哔哩哔哩",
-    "discoverer": "bilibili_popular",
+    "urls": [
+      "https://www.bilibili.com/video/BV1GJ411x7h7"
+    ],
     "hosts": [
       "bilibili.com",
       "b23.tv",
@@ -133,7 +135,9 @@
   },
   "zhihu": {
     "name": "知乎",
-    "urls": [],
+    "urls": [
+      "https://www.zhihu.com/zvideo/1342930761977176064"
+    ],
     "hosts": [
       "zhihu.com"
     ],
@@ -248,6 +252,25 @@
     ],
     "hosts": [
       "nmwchxx.com"
+    ]
+  },
+  "ted": {
+    "name": "TED",
+    "urls": [
+      "https://www.ted.com/talks/brene_brown_the_power_of_vulnerability"
+    ],
+    "hosts": [
+      "ted.com"
+    ]
+  },
+  "letv": {
+    "name": "乐视视频",
+    "urls": [
+      "http://www.le.com/ptv/vplay/78087088.html",
+      "http://www.le.com/ptv/vplay/78086286.html"
+    ],
+    "hosts": [
+      "le.com"
     ]
   }
 }

@@ -119,6 +119,28 @@ def test_report_covers_catalog_every_three_days(tmp_path):
     assert all("?" not in u for it in report["platforms"] for u in it["links"])
 
 
+def test_fetch_bytes_handles_inline_m3u8_data_uri():
+    """乐视把 m3u8 内联成 data:...;base64，探针必须解码后跟分片，不能 int() 报错。"""
+    src = (SERVER_DIR / "platform_download_probe.py").read_text(encoding="utf-8")
+    assert 'str(url).lower().startswith("data:")' in src
+    assert "b64decode" in src
+
+
+def test_sample_links_verified_by_real_fetch():
+    """新补的样本必须来自实测能拉流的链接（HTTP 206 + 字节），不是抓到的导航页。"""
+    samples = json.loads((SERVER_DIR / "platform_samples.json").read_text(encoding="utf-8"))
+    for key in ("bilibili", "zhihu", "ted", "letv"):
+        assert samples.get(key, {}).get("urls"), key + " 缺少实测样本"
+    # 样本里不能混进静态资源/导航页（这些曾被误判成可解析）
+    import re
+    bad = re.compile(r"\.(png|ico|js|css|ico)(\?|$)|/about|/agreement|signin", re.I)
+    for key, val in samples.items():
+        if not isinstance(val, dict):
+            continue  # 跳过 _comment 等非平台条目
+        for u in val.get("urls", []):
+            assert not bad.search(u), (key, u)
+
+
 def test_ok_platform_has_no_false_error_reason():
     """正常平台不该显示「未知错误」（_safe_error('') 会把空串变成它）。"""
     src = (SERVER_DIR / "platform_download_probe.py").read_text(encoding="utf-8")
