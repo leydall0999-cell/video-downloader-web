@@ -1,5 +1,5 @@
 {
-  "_comment": "平台巡检样本库。urls=固定样本（需真实可播，已逐条实测通过）；discoverer=从公开 API 自动取当前真实视频（推荐，免维护）；n=每个平台巡检取几条样本（缺省 3）；known_limit=已知限制（服务器侧永远解析不了，巡检标 limited 而不是 broken，不触发自动修复、不进待办）。urls 为空=待采集，巡检显示 no_sample。样本须真实可播，禁止占位/臆造链接。",
+  "_comment": "平台巡检样本库。urls=固定样本（需真实可播，已逐条实测通过）；discoverer=从公开 API 自动取当前真实视频（推荐，免维护）；n=每个平台巡检取几条样本（缺省 3）；known_limit=已知限制（服务器侧永远解析不了，巡检标 limited 而不是 broken，不触发自动修复、不进待办）。urls 为空=待采集，巡检显示 no_sample。样本须真实可播，禁止占位/臆造链接。小红书 xsec_token 是内容分享令牌：仅探测链接保留，后台展示链接自动脱敏。",
   "bilibili": {
     "name": "哔哩哔哩",
     "urls": [
@@ -36,7 +36,9 @@
   },
   "xiaohongshu": {
     "name": "小红书",
-    "urls": [],
+    "urls": [
+      "https://www.xiaohongshu.com/discovery/item/6b22bf680000000013005acc?xsec_token=AB0p_5blczmyGqAevgioJFDhMYbzUZ9QBJNmKdwI5PDYE%3D"
+    ],
     "hosts": [
       "xiaohongshu.com",
       "xhslink.com",
@@ -70,7 +72,9 @@
   },
   "acfun": {
     "name": "AcFun",
-    "urls": [],
+    "urls": [
+      "https://www.acfun.cn/v/ac49088797"
+    ],
     "hosts": [
       "acfun.cn"
     ],
@@ -177,7 +181,7 @@
     "hosts": [
       "haokan.baidu.com"
     ],
-    "known_limit": "服务器侧无该站解析器（yt-dlp 未提供），暂不支持"
+    "known_limit": "本机 yt-dlp 能解析该链接，但 ECS 生产环境同一版本仍返回 pending_extractor；等服务端专用提取器上线后再入库，避免每 3 天报 broken"
   },
   "yangshipin": {
     "name": "央视频",
@@ -237,13 +241,14 @@
   },
   "migu": {
     "name": "咪咕视频",
-    "urls": [],
+    "urls": [
+      "https://www.miguvideo.com/p/vertical/970525982"
+    ],
     "hosts": [
       "miguvideo.com",
       "music.migu.cn",
       "migu.cn"
-    ],
-    "known_limit": "服务器侧无该站解析器（yt-dlp 未提供），暂不支持"
+    ]
   },
   "nmwchxx": {
     "name": "金牌影院",

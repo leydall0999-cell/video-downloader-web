@@ -43,6 +43,36 @@ def test_sanitize_keeps_only_public_content_ids():
     assert urllib.parse.urlparse(clean).fragment == ""
 
 
+def test_xhs_share_token_is_probe_only_not_displayed():
+    """小红书 xsec_token 是内容分享令牌：实测必须带，报告/后台绝不能露。"""
+    raw = ("https://www.xiaohongshu.com/discovery/item/6b22bf680000000013005acc"
+           "?source=webshare&xhsshare=pc_web&xsec_token=ABC123_DEF%3D&xsec_source=pc_share")
+    display = mod.sanitize_url(raw, dns_check=False)
+    probe = mod.sanitize_url(raw, dns_check=False, keep_xhs_share_token=True)
+    assert "xsec_token" not in display and "?" not in display
+    assert "xsec_token=ABC123_DEF%3D" in probe
+    assert "source=webshare" not in probe and "xsec_source" not in probe
+    # 其他平台即使带上同名参数也一律洗掉，例外只开给小红书主域。
+    other = mod.sanitize_url("https://www.acfun.cn/v/ac1?xsec_token=ABC123_DEF%3D",
+                             dns_check=False, keep_xhs_share_token=True)
+    assert "xsec_token" not in other
+
+    # 样本候选同时保留「展示链接」和「探测链接」，两者职责分离。
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        samples = Path(td) / "samples.json"
+        samples.write_text(json.dumps({"xiaohongshu": {
+            "name": "小红书", "urls": [raw], "hosts": ["xiaohongshu.com"]}}),
+            encoding="utf-8")
+        cands = mod.load_sample_candidates(samples, 2)["xiaohongshu"]
+        assert cands and "xsec_token" not in cands[0]["url"]
+        assert "xsec_token=ABC123_DEF%3D" in cands[0]["probe_url"]
+        report = mod.run_once(dry_run=True, only={"xiaohongshu"}, samples_path=samples,
+                              tasks_path=Path(td) / "tasks.json", data_dir=Path(td))
+        item = next(i for i in report["platforms"] if i["key"] == "xiaohongshu")
+        assert all("xsec_token" not in u for u in item["links"])
+
+
 def test_sanitize_keeps_yangshipin_page_type_only():
     # 央视频 /video?vid=xxx 不带 type 会跳首页 → 误报「解析不到播放地址」；
     # 但 type 只放行 0/1/2 三个公开枚举，别把权限标记带进报告。
@@ -129,8 +159,20 @@ def test_fetch_bytes_handles_inline_m3u8_data_uri():
 def test_sample_links_verified_by_real_fetch():
     """新补的样本必须来自实测能拉流的链接（HTTP 206 + 字节），不是抓到的导航页。"""
     samples = json.loads((SERVER_DIR / "platform_samples.json").read_text(encoding="utf-8"))
-    for key in ("bilibili", "zhihu", "ted", "letv"):
+    for key in ("bilibili", "zhihu", "ted", "letv",
+                "xiaohongshu", "acfun", "migu"):
         assert samples.get(key, {}).get("urls"), key + " 缺少实测样本"
+    # 好看视频：本机可解析但 ECS 生产环境仍无提取器，必须留空样本 + known_limit。
+    assert samples["haokan"]["urls"] == []
+    assert "pending_extractor" in samples["haokan"]["known_limit"]
+    # 百视TV：网页端仅试看片段，永远下载不到完整视频，保持空样本 + known_limit。
+    assert samples["bestv"]["urls"] == []
+    assert samples["bestv"].get("known_limit")
+    # PPTV：用户给的 .swf 是 Flash 播放器壳，yt-dlp 用 generic 当普通文件下载，
+    # 是假阳性；v.pptv.com 播放页无解析器。禁止把 .swf 当可播样本入库。
+    assert all(not u.lower().endswith(".swf")
+               for val in samples.values() if isinstance(val, dict)
+               for u in val.get("urls", []))
     # 样本里不能混进静态资源/导航页（这些曾被误判成可解析）
     import re
     bad = re.compile(r"\.(png|ico|js|css|ico)(\?|$)|/about|/agreement|signin", re.I)

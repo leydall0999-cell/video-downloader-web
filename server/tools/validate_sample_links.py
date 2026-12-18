@@ -58,7 +58,8 @@ def main() -> None:
     for key, val in raw.items():
         urls = val.get("candidates", []) if isinstance(val, dict) else val
         for u in urls[:8]:
-            clean = probe.sanitize_url(u, dns_check=False)
+            # 小红书 xsec_token 是内容分享令牌，实测必须保留；巡检报告仍会脱敏展示。
+            clean = probe.sanitize_url(u, dns_check=False, keep_xhs_share_token=True)
             if clean:
                 tasks.append((key, clean))
     print("tasks", len(tasks), flush=True)

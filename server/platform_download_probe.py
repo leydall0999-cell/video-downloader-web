@@ -11,6 +11,8 @@
      **绝不读** `play_url` / `audio_play_url` / `source_url`（这些是带签名的取件直链）。
   2. 取到后立刻脱敏：丢掉 userinfo / 端口 / fragment，query 只保留白名单里的
      公开内容 ID（fid/vid/bvid 等），签名、追踪、账号参数全丢。
+     唯一例外：小红书 `xsec_token` 是公开笔记的内容分享令牌，不带它解析不出视频；
+     它只进「探测链接」，不进落盘/后台展示链接。
   3. 落盘和后台展示的只有脱敏后的链接；错误文本里的 URL 也会被替换成 `[link]`。
   4. 不读任务标题、账号、设备、Cookie，不把用户身份写进报告。
   5. 无使用记录的平台回落公开样本库 platform_samples.json（同样脱敏）；
@@ -87,6 +89,12 @@ _SAFE_QUERY_KEYS = frozenset({
 })
 _SAFE_TYPE_VALUES = frozenset({"0", "1", "2"})
 
+# 小红书公开分享链接的 xsec_token 是「内容访问令牌」而非账号 Cookie：
+# 去掉它页面会返回「无视频格式」，但保留后能正常拉流。只允许 xiaohongshu.com
+# 主域在**探测用链接**里带这一个参数；后台报告/历史仍用不带 token 的展示链接。
+_XHS_SHARE_HOSTS = frozenset({"xiaohongshu.com", "www.xiaohongshu.com"})
+_XHS_SHARE_QUERY_KEYS = frozenset({"xsec_token"})
+
 _BLOCK_MARKERS = (
     "会员", "vip", "付费", "登录", "登陆", "cookie", "地区", "版权", "私密", "私有",
     "不可播放", "已删除", "已下架", "不存在", "失效", "粉丝可见", "年龄限制",
@@ -97,9 +105,12 @@ _BLOCK_MARKERS = (
 # --------------------------------------------------------------------------- #
 # 脱敏与候选链接
 # --------------------------------------------------------------------------- #
-def sanitize_url(raw: str, *, dns_check: bool = True) -> str:
+def sanitize_url(raw: str, *, dns_check: bool = True,
+                 keep_xhs_share_token: bool = False) -> str:
     """把用户记录里的原始链接洗成只含 scheme/host/path 的可公开测试链接。
 
+    keep_xhs_share_token=True 仅供「实际探测」使用：小红书 xsec_token 是内容分享令牌，
+    去掉后解析不出视频；报告与后台展示一律调用默认参数，不把 token 写进结果。
     返回值空串表示「这条不能用于测试」。纯函数（dns_check=False 时）便于离线守卫。
     """
     s = str(raw or "").strip()
@@ -150,11 +161,15 @@ def sanitize_url(raw: str, *, dns_check: bool = True) -> str:
                 return ""
     path = re.sub(r"/{2,}", "/", p.path or "").rstrip("/")
     keep: list[tuple[str, str]] = []
+    extra_keys = (_XHS_SHARE_QUERY_KEYS
+                  if keep_xhs_share_token and host in _XHS_SHARE_HOSTS else frozenset())
     try:
         for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=False):
-            if k.lower() in _SAFE_QUERY_KEYS and len(v) <= 160:
+            key = k.lower()
+            allowed = key in _SAFE_QUERY_KEYS or key in extra_keys
+            if allowed and len(v) <= 160:
                 # type 只在央视频公开枚举里放行，避免把权限/账号标记带进报告
-                if k.lower() == "type" and v not in _SAFE_TYPE_VALUES:
+                if key == "type" and v not in _SAFE_TYPE_VALUES:
                     continue
                 keep.append((k, v))
     except Exception:  # noqa: BLE001 - 畸形 query 直接全丢
@@ -201,10 +216,13 @@ def load_usage_candidates(path: Path, per_platform: int = LINKS_PER_PLATFORM) ->
         clean = sanitize_url(t.get("url"))
         if not clean:
             continue
+        # 探测链接可以带「小红书内容分享令牌」；报告链接始终是上面的脱敏版。
+        probe_url = sanitize_url(t.get("url"), keep_xhs_share_token=True) or clean
         key, name = platform_of(clean)
         if not key or len(out.get(key, [])) >= per_platform:
             continue
-        out.setdefault(key, []).append({"url": clean, "name": name, "source": "usage"})
+        out.setdefault(key, []).append(
+            {"url": clean, "probe_url": probe_url, "name": name, "source": "usage"})
     return out
 
 
@@ -222,12 +240,14 @@ def load_sample_candidates(path: Path, per_platform: int = LINKS_PER_PLATFORM) -
             clean = sanitize_url(raw)
             if not clean:
                 continue
+            probe_url = sanitize_url(raw, keep_xhs_share_token=True) or clean
             _, name = platform_of(clean)
             if not name:
                 name = str(cfg.get("name") or key)
             if len(out.get(key, [])) >= per_platform:
                 break
-            out.setdefault(key, []).append({"url": clean, "name": name, "source": "sample"})
+            out.setdefault(key, []).append(
+                {"url": clean, "probe_url": probe_url, "name": name, "source": "sample"})
     return out
 
 
@@ -410,7 +430,8 @@ def run_once(*, links: int = LINKS_PER_PLATFORM, workers: int = DEFAULT_WORKERS,
     results: dict[str, list[dict]] = {p["key"]: [] for p in catalog}
     if not dry_run:
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            futures = {pool.submit(probe_link, c["url"], timeout): (key, c)
+            # 实测用 probe_url（小红书需要内容分享令牌），展示用 c["url"]（已脱敏）。
+            futures = {pool.submit(probe_link, c.get("probe_url") or c["url"], timeout): (key, c)
                        for key, c in jobs}
             for fut in as_completed(futures):
                 key, cand = futures[fut]
@@ -470,7 +491,7 @@ def run_once(*, links: int = LINKS_PER_PLATFORM, workers: int = DEFAULT_WORKERS,
             "total": len(items), "counts": counts,
             "need_attention": counts.get("broken", 0) + counts.get("blocked", 0),
         },
-        "privacy": "仅用使用记录中的原始页面链接，筛掉签名/追踪/账号参数，只留白名单内容ID；不读播放直链与 Cookie",
+        "privacy": "仅用使用记录中的原始页面链接，筛掉签名/追踪/账号参数，只留白名单内容ID（小红书 xsec_token 仅用于实测、不写入报告链接）；不读播放直链与 Cookie",
         "platforms": items,
     }
 
