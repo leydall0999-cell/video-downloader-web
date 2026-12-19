@@ -186,6 +186,10 @@ def test_sample_links_verified_by_real_fetch():
     # （wasm decrypt 出 prime.m3u8，实测时长 5708s）⇒ 样本入库、不再标 known_limit。
     assert samples["bestv"]["urls"]
     assert "known_limit" not in samples["bestv"]
+    # 优酷：2026-12-19 起 worker 内嵌播放器自生成 ckey 取流 + ckey 写回公共池，
+    # 服务端实测 206 拉流通过 ⇒ 不再是受限平台，移除 known_limit。
+    assert samples["youku"]["urls"]
+    assert "known_limit" not in samples["youku"]
     # PPTV：用户给的 .swf 是 Flash 播放器壳，yt-dlp 用 generic 当普通文件下载，
     # 是假阳性。禁止把 .swf 当可播样本入库。
     assert all(not u.lower().endswith(".swf")

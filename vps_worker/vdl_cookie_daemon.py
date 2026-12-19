@@ -128,6 +128,7 @@ from nfnews_resolve import resolve as nfnews_resolve  # noqa: E402
 from libtv_resolve import resolve as libtv_resolve  # noqa: E402
 from itouchtv_resolve import resolve as itouchtv_resolve  # noqa: E402
 from pptv_resolve import resolve as pptv_resolve  # noqa: E402
+from youku_resolve import resolve as youku_resolve  # noqa: E402
 
 
 def _load_env_file(path: str) -> None:
@@ -203,6 +204,7 @@ _RESOLVERS = {
     "libtv": libtv_resolve,
     "itouchtv": itouchtv_resolve,
     "pptv": pptv_resolve,
+    "youku": youku_resolve,
 }
 
 
@@ -610,7 +612,7 @@ def do_resolve(platform, url, cookie=""):
         try:
             # 仅接受 cookie 参数的平台透传（finder 微信视频号 / migu 咪咕 / pptv / bestv）；
             # 其余 resolver 无 cookie 参数，避免 TypeError。
-            if platform in ("finder", "migu", "pptv", "bestv") and cookie:
+            if platform in ("finder", "migu", "pptv", "bestv", "youku") and cookie:
                 fut = ex.submit(resolver, url, cookie=cookie)
             else:
                 fut = ex.submit(resolver, url)

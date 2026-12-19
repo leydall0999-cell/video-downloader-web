@@ -99,8 +99,7 @@
     "hosts": [
       "youku.com"
     ],
-    "n": 1,
-    "known_limit": "服务器出口 IP 被优酷风控（cloud_ip_bl 反爬页）且公共池无 ckey；2026-12-18 实测桌面端已改本机浏览器抓流可下，服务端维持受限"
+    "n": 1
   },
   "iqiyi": {
     "name": "爱奇艺",

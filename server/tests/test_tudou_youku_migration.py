@@ -3,8 +3,9 @@
 背景（2026-12-18）：
   - 土豆主站停运后旧链接 `play.tudou.com/v_show/id_X....html` 302 已失效；
   - 但土豆/优酷共用视频 ID，同 ID 在 `v.youku.com/v_show/id_<id>.html` 仍有页；
-  - 优酷 UPC 需 ckey；服务端云 IP 还被风控（云上页面 1KB 反爬页，真因 cloud_ip_bl），
-    所以服务端只能如实报 need_ckey（见 platform_samples 的 known_limit）；
+  - 优酷 UPS 需 ckey；2026-12-19 起 ECS worker 可经内嵌播放器
+    （player.youku.com/embed/<vid>，不经被 cloud_ip_bl 拦的 PC 页）自生成 ckey 并取流，
+    同时把 ckey 写回公共池，后续请求直连 UPS 快速通道（见 platform_samples）。
   - 桌面端由本机浏览器抓流兜底（app 仓 browser_resolve），故土豆链接在桌面端可下。
 """
 import sys
@@ -53,3 +54,95 @@ def test_tudou_without_id_still_reports_discontinued(monkeypatch):
         assert False, "应抛 ResolveError"
     except D.ResolveError as e:
         assert getattr(e, "category", "") == "service_discontinued"
+
+
+class _FakeResp:
+    def __init__(self, payload):
+        import json
+        self._b = json.dumps(payload).encode("utf-8")
+
+    def read(self):
+        return self._b
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _fake_ups(monkeypatch, payload):
+    monkeypatch.setattr(D, "_cn_proxy_url", lambda: "")
+    monkeypatch.setattr(D.urllib.request, "urlopen", lambda *a, **k: _FakeResp(payload))
+
+
+def test_youku_accepts_full_length_stream_when_streams_empty(monkeypatch):
+    """免费片 UPS 只回 stream（streams 为空）→ 时长覆盖整片 video.seconds 即可用。"""
+    payload = {"data": {"video": {"seconds": 542.13}, "pay": {},
+                        "stream": [{"height": 720, "milliseconds_video": 542132,
+                                    "m3u8_url": "https://pl-ali.youku.com/playlist/m3u8?x=1"}]}}
+    _fake_ups(monkeypatch, payload)
+    out = D._youku_ups_ckey("XNTA2NTA0MjA1Mg==", "cna=x", "ckey", "utid")
+    assert len(out) == 1 and out[0]["height"] == 720
+
+
+def test_youku_rejects_short_trial_stream(monkeypatch):
+    """stream 里只有试看片段（时长远小于整片）⇒ 不得当正片返回。"""
+    payload = {"data": {"video": {"seconds": 1250.72}, "pay": {},
+                        "stream": [{"height": 720, "milliseconds_video": 360000,
+                                    "m3u8_url": "https://pl-ali.youku.com/playlist/m3u8?x=1"}]}}
+    _fake_ups(monkeypatch, payload)
+    try:
+        D._youku_ups_ckey("XNTA2NTA0MjA1Mg==", "cna=x", "ckey", "utid")
+        assert False, "试看流不应被采用"
+    except D.ResolveError as e:
+        assert getattr(e, "category", "") == "parse_failed"
+
+
+def test_youku_dispatch_falls_back_to_worker_and_stores_ckey(monkeypatch):
+    """缺 ckey 时调 worker 内嵌播放器解析，并把 ckey 写回公共池。"""
+    import cookie_pool as CP
+
+    st = {"saved": []}
+
+    def _no_ckey(*a, **k):
+        raise D.ResolveError("优酷需要播放签名(ckey)", "无 ckey", category="need_ckey")
+
+    def _worker(platform, url, cookie=""):
+        assert platform == "youku"
+        return {"ok": True, "title": "测试片", "duration": 542, "video_id": "X1",
+                "video_url": "https://cdn.example/ok.mp4?vid=X1",
+                "protocol": "https", "ckey": "CKEY_FROM_WORKER",
+                "http_headers": {"User-Agent": "UA", "Referer": "https://player.youku.com/"}}
+
+    monkeypatch.setenv("VDL_WORKER_URL", "http://127.0.0.1:18731")
+    monkeypatch.setattr(D, "_youku_info", _no_ckey)
+    monkeypatch.setattr(D, "_call_vps_worker", _worker)
+    monkeypatch.setattr(CP, "get_cookie", lambda *a, **k: "")
+    monkeypatch.setattr(CP, "get_ckey", lambda *a, **k: None)
+    monkeypatch.setattr(CP, "add_ckey", lambda *a, **k: st["saved"].append((a, k)) or True)
+
+    info = D._youku_dispatch(YOUKU)
+    assert info["url"] == "https://cdn.example/ok.mp4?vid=X1"
+    assert info["extractor"] == "youku" and info["protocol"] == "https"
+    assert st["saved"] and st["saved"][0][0] == ("youku.com", "CKEY_FROM_WORKER")
+
+
+def test_youku_worker_resolver_registered_and_parses_jsonp():
+    """daemon 注册 youku 解析器并透传 Cookie；resolver 能解析 JSONP 形式的 UPS 响应。"""
+    daemon = (SERVER.parent / "vps_worker" / "vdl_cookie_daemon.py").read_text(encoding="utf-8")
+    assert "from youku_resolve import resolve as youku_resolve" in daemon
+    assert '"youku": youku_resolve' in daemon
+    assert '"youku") and cookie' in daemon
+    rp = SERVER.parent / "vps_worker" / "youku_resolve.py"
+    assert rp.exists()
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("youku_resolve_test", rp)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod._vid("https://v.youku.com/v_show/id_XNTA2NTA0MjA1Mg==.html") == "XNTA2NTA0MjA1Mg=="
+    assert mod._vid("https://player.youku.com/embed/XNTA2NTA0MjA1Mg==") == "XNTA2NTA0MjA1Mg=="
+    d = mod._parse_ups_body('youkuPlayer_call_1({"data":{"video":{"title":"t","seconds":12},'
+                            '"stream":[{"height":720,"m3u8_url":"https://x/a.m3u8"}]}})')
+    assert d["data"]["video"]["title"] == "t"
+    assert mod._stream_from_ups(d) == ["https://x/a.m3u8"]
