@@ -1290,7 +1290,10 @@ def _do_get(domain: str) -> dict[str, Any]:
     ranked = [r["header"] for r in rows]
     resp: dict[str, Any] = {
         "ok": True, "found": bool(ranked), "domain": root,
-        "header": ranked[0] if ranked else "", "ckey": ckey, "headers": ranked,
+        "header": ranked[0] if ranked else "", "ckey": ckey,
+        # 与 ckey 配套的 utid（UPS 另一必需参数；2026-12-19 起随 ckey 一同下发）
+        "ckey_utid": (cp.get_ckey_utid(domain) or "") if root == "youku.com" else "",
+        "headers": ranked,
         # 池里存了几份 / 其中被判死几份：调用方据此区分「池里根本没有」与
         # 「池里有但全死」，后者要提示补注入而不是当作匿名态静默降级。
         "stored": len(uniq), "rejected": rejected,

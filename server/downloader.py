@@ -60,7 +60,7 @@ def _cookie_diag(key: str, value: str = "") -> None:
             f.write(f"[{ts}] {key}={value}\n")
     except Exception:
         pass
-from urllib.parse import urlparse, parse_qsl, parse_qs, urlencode
+from urllib.parse import urlparse, parse_qsl, parse_qs, urlencode, quote
 
 logger = logging.getLogger(__name__)
 
@@ -3005,10 +3005,10 @@ def _youku_ups_ckey(vid: str, cookie: str, ckey: str, utid: str, proxy: str = ""
         _handlers["https"] = _proxy
     _opener = urllib.request.build_opener(urllib.request.ProxyHandler(_handlers)) if _handlers else None
     params = (
-        f"vid={vid}&ccode=0501&client_ip=0.0.0.0&app_ver=1.0.75&client_ts=1787502724"
+        f"vid={vid}&ccode=0501&client_ip=0.0.0.0&app_ver=1.0.75&client_ts={int(time.time())}"
         f"&fu=0&vr=0&rst=mp4&dq=mp4&os=android&bt=phone&bd=&tict=0&d=0&needbf=1"
         f"&site=1&aw=w&vs=1.0&pver=1&wintype=xplayer_m3u8&play_ability=1024"
-        f"&utid={utid}&ckey={ckey}"
+        f"&utid={quote(utid or '', safe='')}&ckey={quote(ckey or '', safe='')}"
     )
     api = f"https://ups.youku.com/ups/get.json?{params}"
     req = urllib.request.Request(
@@ -3085,19 +3085,21 @@ def _youku_ups_ckey(vid: str, cookie: str, ckey: str, utid: str, proxy: str = ""
     )
 
 
-def _youku_info(url: str, cookie: str = "", ckey: str = "", proxy: str = "") -> dict[str, Any]:
+def _youku_info(url: str, cookie: str = "", ckey: str = "", proxy: str = "", utid: str = "") -> dict[str, Any]:
     """优酷专用解析：UPS + ckey 拿 m3u8。返回 yt-dlp 兼容 info dict。"""
     vid = _youku_vid(url)
     if not vid:
         raise ResolveError("优酷解析失败", "无法从链接识别视频 ID。", category="parse_failed")
 
-    # utid = cna cookie 值（UPS 必需）
-    utid = ""
-    for part in (cookie or "").split(";"):
-        k, _, v = part.partition("=")
-        if k.strip() == "cna":
-            utid = v.strip()
-            break
+    # utid：UPS 必需。优先用与 ckey 配套保存的 utid（worker 截获）；池内 Cookie
+    # 往往没有 cna，只靠 Cookie 推 utid 会是空串 ⇒ UPS 必失败（2026-12-19）。
+    utid = (utid or "").strip()
+    if not utid:
+        for part in (cookie or "").split(";"):
+            k, _, v = part.partition("=")
+            if k.strip() == "cna":
+                utid = v.strip()
+                break
 
     if not ckey:
         raise ResolveError(
@@ -4482,10 +4484,11 @@ def _youku_worker_fallback(url: str, cookie: str = "") -> dict[str, Any] | None:
     if not _vurl:
         return None
     _ck = str(data.get("ckey") or "")
+    _ut = str(data.get("utid") or "")
     if _ck:
         try:
             from cookie_pool import add_ckey as _add_ckey
-            _add_ckey("youku.com", _ck, source="worker")
+            _add_ckey("youku.com", _ck, source="worker", utid=_ut)
         except Exception:
             pass
     _proto = str(data.get("protocol") or ("m3u8_native" if ".m3u8" in _vurl.lower() else "https"))
@@ -4510,16 +4513,18 @@ def _youku_dispatch(url: str, cookie: str = "", proxy: str = "") -> dict[str, An
     """优酷统一入口（UPS + 共享池 Cookie/ckey；缺 ckey 时回退 ECS worker）。"""
     _yk_cookie = cookie
     _yk_ckey = ""
+    _yk_utid = ""
     try:
-        from cookie_pool import get_cookie as _pool_get, get_ckey as _pool_ckey
+        from cookie_pool import get_cookie as _pool_get, get_ckey as _pool_ckey, get_ckey_utid as _pool_utid
 
         if not _yk_cookie:
             _yk_cookie = _pool_get("youku.com") or ""
         _yk_ckey = _pool_ckey("youku.com") or ""
+        _yk_utid = _pool_utid("youku.com") or ""
     except Exception:
         pass
     try:
-        return _youku_info(url, _yk_cookie, _yk_ckey, proxy=proxy)
+        return _youku_info(url, _yk_cookie, _yk_ckey, proxy=proxy, utid=_yk_utid)
     except ResolveError as _e:
         if getattr(_e, "category", "") not in ("need_ckey", "parse_failed"):
             raise
