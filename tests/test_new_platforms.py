@@ -138,3 +138,74 @@ def test_pomo_real_extract_manual(monkeypatch):
     assert "https://cdn1.example.com/v/abc/index.m3u8" in urls
     assert "https://cdn2.example.com/v/xyz/index.m3u8" in urls
     assert info["title"] == "玩具总动员5 Toy Story 5"
+
+
+_POMO_NOISY_API = {
+    "code": 200,
+    "data": {
+        "西瓜": [{"id": 86058, "name": "欢迎来龙餐馆",
+                  "play_url": "HD$https://svip.xgplay17.com/2026-08-31/x/index.m3u8"}],
+        "暴风": [
+            {"id": 158003, "name": "欢迎来龙餐馆",
+             "play_url": "HD$https://v.fengbao14.com/video/hl/index.m3u8"},
+            {"id": 14192, "name": "欢迎来到东莫村",
+             "play_url": "HD$https://c1.ddbbffcdn.com/video/dmc/index.m3u8"},
+            {"id": 1, "name": "我师傅是黄飞鸿",
+             "play_url": "HD$https://c1.ddbbffcdn.com/video/huang/index.m3u8"},
+        ],
+    },
+}
+
+
+def test_pomo_search_filters_unrelated_results(monkeypatch):
+    """2026-12-19 实测 gid=3684：auto_search 返回 23 条、大半是无关片，
+    默认还会选中无关片。应只保留标题匹配的结果，且精确匹配排前。"""
+    ie = pomo.PomoIE()
+    monkeypatch.setattr(ie, "_download_webpage",
+                        lambda url, vid, **kw: json.dumps(_POMO_NOISY_API))
+    routes = ie._search_routes("https://pomo.mom", "欢迎来龙餐馆")
+    assert len(routes) == 2, f"无关条目应被过滤，实际 {routes}"
+    assert all("欢迎来龙餐馆" in name for name, _ in routes)
+    # 同分按站点优先级：暴风可下优先，西瓜分片 404 排最后
+    assert routes[0][0].startswith("暴风")
+    assert routes[-1][0].startswith("西瓜")
+
+
+def test_pomo_exact_beats_contains(monkeypatch):
+    ie = pomo.PomoIE()
+    api = {"code": 200, "data": {"暴风": [
+        {"name": "奥德赛：海神的诅咒", "play_url": "HD$https://x/1.m3u8"},
+        {"name": "奥德赛", "play_url": "HD$https://x/2.m3u8"},
+    ]}}
+    monkeypatch.setattr(ie, "_download_webpage",
+                        lambda url, vid, **kw: json.dumps(api))
+    routes = ie._search_routes("https://pomo.mom", "奥德赛")
+    assert [u for _, u in routes] == ["https://x/2.m3u8"], "只保留完全一致，排除衍生片"
+
+
+def test_pomo_formats_prefer_first_route(monkeypatch):
+    ie = pomo.PomoIE()
+    def fake_dl(url, vid, **kw):
+        if "api.php" in url:
+            return json.dumps(_POMO_SEARCH_API)
+        return _POMO_SEARCH_HTML
+    monkeypatch.setattr(ie, "_download_webpage", fake_dl)
+    info = ie._real_extract("https://pomo.mom/?plugin=plyr_player&gid=3603")
+    prefs = [f["preference"] for f in info["formats"]]
+    assert prefs == sorted(prefs, reverse=True), "format preference 应递减确保默认选首条"
+
+
+def test_pomo_auto_search_exposes_single_best_source(monkeypatch):
+    """自动搜索只交付一条已验证可下的源：桌面 resolve 取第一条 HLS、yt-dlp best 取
+    最高 preference，两者必须落到同一个 URL，避免界面与下载各选一头。"""
+    ie = pomo.PomoIE()
+    def fake_dl(url, vid, **kw):
+        if "api.php" in url:
+            return json.dumps(_POMO_NOISY_API)
+        return _POMO_SEARCH_HTML
+    monkeypatch.setattr(ie, "_download_webpage", fake_dl)
+    info = ie._real_extract("https://pomo.mom/?plugin=plyr_player&gid=3684")
+    assert len(info["formats"]) == 1
+    f = info["formats"][0]
+    assert "v.fengbao14.com" in f["url"]
+    assert f["format_note"] == "暴风·欢迎来龙餐馆"
