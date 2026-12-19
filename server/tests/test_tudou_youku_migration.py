@@ -146,3 +146,50 @@ def test_youku_worker_resolver_registered_and_parses_jsonp():
                             '"stream":[{"height":720,"m3u8_url":"https://x/a.m3u8"}]}})')
     assert d["data"]["video"]["title"] == "t"
     assert mod._stream_from_ups(d) == ["https://x/a.m3u8"]
+
+
+def test_ckey_utid_roundtrip_and_keep(tmp_path, monkeypatch):
+    """ckey 配套 utid 落盘可回读；后续写不带 utid 的 ckey 不丢旧 utid（2026-12-19）。"""
+    import cookie_pool as CP
+    monkeypatch.setattr(CP, "_POOL_DIR", tmp_path)
+    assert CP.add_ckey("youku.com", "140#abc+def/=", source="worker", utid="UT/ID+1")
+    assert CP.get_ckey("youku.com") == "140#abc+def/="
+    assert CP.get_ckey_utid("youku.com") == "UT/ID+1"
+    assert CP.add_ckey("youku.com", "NEW_CKEY", source="contrib")
+    assert CP.get_ckey("youku.com") == "NEW_CKEY"
+    assert CP.get_ckey_utid("youku.com") == "UT/ID+1"
+
+
+def test_youku_ups_params_url_encoded(monkeypatch):
+    """UPS 查询串里 ckey(含 140# / + / =) 与 utid 必须 URL 编码，否则 # 截断、+ 变空格。"""
+    seen = {}
+
+    class _Resp:
+        def __init__(self, payload):
+            self._b = payload
+
+        def read(self):
+            return self._b
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def _fake_open(req, timeout=20, **kw):
+        seen["url"] = req.full_url
+        seen["cookie"] = req.get_header("Cookie") or ""
+        payload = ('{"data":{"video":{"seconds":100},'
+                   '"stream":[{"height":720,"milliseconds_video":100000,'
+                   '"m3u8_url":"https://pl.example/a.m3u8"}]}}').encode()
+        return _Resp(payload)
+
+    monkeypatch.setattr(D.urllib.request, "urlopen", _fake_open)
+    monkeypatch.setattr(D, "_cn_proxy_url", lambda: "")
+    out = D._youku_ups_ckey("X1", "cna=abc; P_uid=1", "140#abc+def/=", "UT/ID+1")
+    assert out and out[0]["m3u8_url"] == "https://pl.example/a.m3u8"
+    u = seen["url"]
+    assert "#" not in u
+    assert "ckey=140%23abc%2Bdef%2F%3D" in u
+    assert "utid=UT%2FID%2B1" in u
